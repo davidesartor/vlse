@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Davide Sartor
 """Optimizers written against the test functions."""
 
 from vlse.optim import lbfgsb as lbfgsb

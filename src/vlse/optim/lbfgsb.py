@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright 2026 Davide Sartor
 """L-BFGS-B: limited-memory BFGS under box constraints (Byrd, Lu, Nocedal & Zhu 1995)."""
 
 from typing import Callable, NamedTuple, Optional

@@ -20,14 +20,18 @@ Public License, version 2, with the following copyright notice:
     MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for
     more details.
 
-This package is a derivative work: every function is a translation of the corresponding R source
-into JAX, and is therefore released under the same license (GPL-2.0-only, see LICENSE).
+`vlse.functions` is a derivative work: every function is a translation of the corresponding R
+source into JAX, and is therefore released under the same license (GPL-2.0-only, see LICENSE).
+
+`vlse.optim` is not derived from the SFU sources and is licensed separately under the Apache
+License, Version 2.0 (see src/vlse/optim/LICENSE). `import vlse.optim` does not load
+`vlse.functions`: the package root imports it lazily.
 
 Deviations from the published R sources are documented in README.md.
 
 ---
 
-`src/vlse/optim/lbfgsb.py` implements the algorithm of
+`src/vlse/optim/lbfgsb.py` is licensed under Apache-2.0 and implements the algorithm of
 
     R. H. Byrd, P. Lu, J. Nocedal and C. Zhu. A Limited Memory Algorithm for Bound Constrained
     Optimization (1995), SIAM Journal on Scientific and Statistical Computing, 16, 5, 1190-1208.

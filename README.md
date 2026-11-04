@@ -167,6 +167,9 @@ starts = jr.uniform(jr.key(0), (256, 20), minval=lo, maxval=hi)
 jax.jit(jax.vmap(lambda x0: minimise(f, x0, f.domain)))(starts)
 ```
 
+`vlse.optim` is Apache-2.0, separately from the GPL-2.0 test functions, and importing it does not
+load them (see NOTICE), so the solver can be used from permissively or LGPL-licensed code.
+
 The signature follows `scipy.optimize.minimize`: `minimise(fun, x0, bounds=None, args=(),
 tol=1e-5, ftol=0.0, max_iterations=100, history_length=10, ...)`. `x0` may be any pytree —
 the solve runs on the raveled vector and `x`/`grad` come back in `x0`'s structure, with

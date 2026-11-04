@@ -13,7 +13,7 @@ import vlse
 
 CLASSES = [
     c
-    for c in vars(vlse).values()
+    for c in (getattr(vlse, name) for name in vlse.__all__)  # the root is lazy
     if isinstance(c, type) and issubclass(c, eqx.Module) and c is not eqx.Module
 ]
 IDS = [c.__name__ for c in CLASSES]

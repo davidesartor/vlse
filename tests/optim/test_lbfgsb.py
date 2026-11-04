@@ -157,7 +157,7 @@ def test_the_case_in_every_mode(case):
 def test_the_battery_covers_every_vlse_function():
     shipped = {
         cls.__name__
-        for cls in vars(vlse).values()
+        for cls in (getattr(vlse, name) for name in vlse.__all__)  # the root is lazy
         if isinstance(cls, type)
         and issubclass(cls, eqx.Module)
         and cls is not eqx.Module
