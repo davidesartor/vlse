@@ -3,7 +3,8 @@
 import math
 from dataclasses import dataclass
 from functools import cached_property, partial
-from jaxtyping import Array, Float
+from beartype import beartype
+from jaxtyping import Array, Float, jaxtyped
 import jax
 import jax.numpy as jnp
 
@@ -26,7 +27,8 @@ class DeJong5:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 2"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/dejong5r.html
         x1, x2 = x[..., 0], x[..., 1]
         A = jnp.asarray([[-32.0, -16.0, 0.0, 16.0, 32.0]] * 5, x.dtype)
@@ -56,7 +58,8 @@ class Easom:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 2"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/easomr.html
         x1, x2 = x[..., 0], x[..., 1]
         term1 = -jnp.cos(x1) * jnp.cos(x2)
@@ -105,7 +108,8 @@ class Michalewicz:
         return term((lo + hi) / 2)
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/michalr.html
         ii = jnp.arange(1, x.shape[-1] + 1)
         inner = jnp.sin(x) * jnp.sin(ii * x**2 / jnp.pi) ** (2 * self.m)

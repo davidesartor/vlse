@@ -9,6 +9,7 @@ import jax
 import jax.numpy as jnp
 import jax.random as jr
 import pytest
+from jaxtyping import TypeCheckError
 
 import vlse
 
@@ -87,6 +88,13 @@ def test_normalized_rejects_inputs_of_the_wrong_dimension(cls):
     f = instantiate(cls)
     with pytest.raises(ValueError):
         vlse.normalized(f)(jnp.zeros((3, f.d + 1)))
+
+
+def test_inputs_are_checked_against_the_hints(cls):
+    f = instantiate(cls)
+    for bad in (jnp.zeros((3, f.d + 1)), jnp.zeros(()), jnp.zeros((3, f.d), int)):
+        with pytest.raises(TypeCheckError):
+            f(bad)
 
 
 def test_is_jittable_and_differentiable(cls):

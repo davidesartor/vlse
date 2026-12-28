@@ -77,7 +77,8 @@ Published parameters and variants are constructor arguments, never separate clas
 
 Parameters are static under `jit`: each new set of values compiles once, and gradients are with respect
 to `x` only. Pass tables (`A`, `b`, `c`, `C`) as nested tuples, since parameters must be hashable.
-The input's last axis must be `d`; only `normalized` checks it.
+Inputs must be floating arrays whose last axis is `d`; anything else raises `jaxtyping.TypeCheckError`
+(`ValueError` from `normalized`). The check runs while `jit` traces, so repeated calls skip it.
 `dataclasses.replace(f, a=...)` makes a modified copy.
 
 `g = vlse.normalized(f)` takes the unit cube in and shifts the minimum to 0:

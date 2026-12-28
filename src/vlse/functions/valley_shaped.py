@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 from functools import partial
-from jaxtyping import Array, Float
+from beartype import beartype
+from jaxtyping import Array, Float, jaxtyped
 import jax
 import jax.numpy as jnp
 
@@ -25,7 +26,8 @@ class Camel3:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 2"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/camel3r.html
         x1, x2 = x[..., 0], x[..., 1]
         term1 = 2 * x1**2
@@ -55,7 +57,8 @@ class Camel6:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 2"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/camel6r.html
         x1, x2 = x[..., 0], x[..., 1]
         term1 = (4 - 2.1 * x1**2 + x1**4 / 3) * x1**2
@@ -83,7 +86,8 @@ class DixonPrice:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/dixonprr.html
         ii = jnp.arange(2, x.shape[-1] + 1)
         term1 = (x[..., 0] - 1) ** 2
@@ -118,7 +122,8 @@ class Rosenbrock:
         return -3.827e5 / 3.755e5 if self.rescaled else 0.0
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementations from https://www.sfu.ca/~ssurjano/Code/rosenr.html
         # and, rescaled, https://www.sfu.ca/~ssurjano/Code/rosenscr.html
         if self.rescaled:

@@ -3,7 +3,8 @@
 import math
 from dataclasses import dataclass
 from functools import partial
-from jaxtyping import Array, Float
+from beartype import beartype
+from jaxtyping import Array, Float, jaxtyped
 import jax
 import jax.numpy as jnp
 
@@ -26,7 +27,8 @@ class Beale:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 2"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/bealer.html
         x1, x2 = x[..., 0], x[..., 1]
         term1 = (1.5 - x1 + x1 * x2) ** 2
@@ -79,7 +81,8 @@ class Branin:
         return -16.644021570843194 if self.modified else 0.39788735772973816
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 2"]) -> Float[Array, "*batch"]:
         if self.rescaled:
             # port of R implementation from https://www.sfu.ca/~ssurjano/Code/braninscr.html
             x1 = 15 * x[..., 0] - 5
@@ -120,7 +123,8 @@ class Colville:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 4"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 4"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/colviller.html
         x1, x2, x3, x4 = x[..., 0], x[..., 1], x[..., 2], x[..., 3]
         term1 = 100 * (x1**2 - x2) ** 2
@@ -152,7 +156,8 @@ class Forrester:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 1"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 1"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/forretal08r.html
         x = x[..., 0]
         fact1 = (6 * x - 2) ** 2
@@ -183,7 +188,8 @@ class ForresterLowFidelity:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 1"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 1"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/forretal08lcr.html
         x = x[..., 0]
         high_fidelity = (6 * x - 2) ** 2 * jnp.sin(12 * x - 4)
@@ -215,7 +221,8 @@ class GoldsteinPrice:
         return (math.log(3.0) - 8.693) / 2.427 if self.rescaled else 3.0
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 2"]) -> Float[Array, "*batch"]:
         # port of R implementations from https://www.sfu.ca/~ssurjano/Code/goldprr.html
         # and, rescaled, https://www.sfu.ca/~ssurjano/Code/goldprscr.html
         if self.rescaled:
@@ -266,7 +273,8 @@ class Hartmann3:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 3"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 3"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/hart3r.html
         A, P, alpha = (jnp.asarray(t, x.dtype) for t in (self.A, self.P, self.alpha))
         inner = jnp.sum(A * (x[..., None] - P) ** 2, axis=-2)
@@ -307,7 +315,8 @@ class Hartmann4:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 4"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 4"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/hart4r.html
         A, P, alpha = (jnp.asarray(t, x.dtype) for t in (self.A, self.P, self.alpha))
         inner = jnp.sum(A * (x[..., None, :] - P) ** 2, axis=-1)
@@ -356,7 +365,8 @@ class Hartmann6:
         return -3.042457737843049 if self.rescaled else -3.322368011415515
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 6"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 6"]) -> Float[Array, "*batch"]:
         # port of R implementations from https://www.sfu.ca/~ssurjano/Code/hart6scr.html
         # and, rescaled, https://www.sfu.ca/~ssurjano/Code/hart6r.html (swapped upstream)
         A, P, alpha = (jnp.asarray(t, x.dtype) for t in (self.A, self.P, self.alpha))
@@ -386,7 +396,8 @@ class Perm:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/permdbr.html
         ii = jnp.arange(1, x.shape[-1] + 1)
         xi = (x[..., None, :] / ii) ** ii[..., None]
@@ -417,7 +428,8 @@ class Powell:
             raise ValueError("Powell is only defined for dimensions 4n")
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/powellr.html
         xx1 = x[..., 0::4]
         xx2 = x[..., 1::4]
@@ -479,7 +491,8 @@ class Shekel:
         return ymins[self.m - 1]
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/shekelr.html
         C, b = jnp.asarray(self.C, x.dtype), jnp.asarray(self.b, x.dtype)
         inner = jnp.sum((x[..., None] - C[:, : self.m]) ** 2, axis=-2)
@@ -507,7 +520,8 @@ class StyblinskiTang:
         return -39.166165703771426 * self.d
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/stybtangr.html
         y = 0.5 * jnp.sum(x**4 - 16 * x**2 + 5 * x, axis=-1)
         return y

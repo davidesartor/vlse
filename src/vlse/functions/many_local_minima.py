@@ -2,7 +2,8 @@
 
 from dataclasses import dataclass
 from functools import partial
-from jaxtyping import Array, Float
+from beartype import beartype
+from jaxtyping import Array, Float, jaxtyped
 import jax
 import jax.numpy as jnp
 
@@ -28,7 +29,8 @@ class Ackley:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/ackleyr.html
         mean1 = jnp.mean(x**2, axis=-1)
         mean2 = jnp.mean(jnp.cos(self.c * x), axis=-1)
@@ -56,7 +58,8 @@ class Bukin6:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 2"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/bukin6r.html
         x1, x2 = x[..., 0], x[..., 1]
         term1 = 100 * jnp.sqrt(jnp.abs(x2 - 0.01 * x1**2))
@@ -83,7 +86,8 @@ class CrossInTray:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 2"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/crossitr.html
         x1, x2 = x[..., 0], x[..., 1]
         fact1 = jnp.sin(x1) * jnp.sin(x2)
@@ -110,7 +114,8 @@ class DropWave:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 2"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/dropr.html
         x1, x2 = x[..., 0], x[..., 1]
         frac1 = 1 + jnp.cos(12 * jnp.sqrt(x1**2 + x2**2))
@@ -137,7 +142,8 @@ class EggHolder:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 2"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/eggr.html
         x1, x2 = x[..., 0], x[..., 1]
         term1 = -(x2 + 47) * jnp.sin(jnp.sqrt(jnp.abs(x2 + x1 / 2 + 47)))
@@ -164,7 +170,8 @@ class GramacyLee:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 1"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 1"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/grlee12r.html
         x = x[..., 0]
         term1 = jnp.sin(10 * jnp.pi * x) / (2 * x)
@@ -191,7 +198,8 @@ class Griewank:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/griewankr.html
         ii = jnp.arange(1, x.shape[-1] + 1, dtype=x.dtype)
         sum_term = jnp.sum(x**2 / 4000, axis=-1)
@@ -218,7 +226,8 @@ class HolderTable:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 2"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/holderr.html
         x1, x2 = x[..., 0], x[..., 1]
         fact1 = jnp.sin(x1) * jnp.cos(x2)
@@ -265,7 +274,8 @@ class Langermann:
         return len(self.A[0])
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/langerr.html
         A, c = jnp.asarray(self.A, x.dtype), jnp.asarray(self.c, x.dtype)
         inner = jnp.sum((x[..., None] - A.T) ** 2, axis=-2)
@@ -293,7 +303,8 @@ class Levy:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/levyr.html
         w = 1 + (x - 1) / 4
         w1, wi, wd = w[..., 0], w[..., :-1], w[..., -1]
@@ -322,7 +333,8 @@ class Levy13:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 2"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/levy13r.html
         x1, x2 = x[..., 0], x[..., 1]
         term1 = jnp.sin(3 * jnp.pi * x1) ** 2
@@ -350,7 +362,8 @@ class Rastrigin:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/rastrr.html
         terms = x**2 - 10 * jnp.cos(2 * jnp.pi * x)
         y = 10 * x.shape[-1] + jnp.sum(terms, axis=-1)
@@ -375,7 +388,8 @@ class Schaffer2:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 2"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/schaffer2r.html
         x1, x2 = x[..., 0], x[..., 1]
         fact1 = jnp.sin(x1**2 - x2**2) ** 2 - 0.5
@@ -402,7 +416,8 @@ class Schaffer4:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 2"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/schaffer4r.html
         x1, x2 = x[..., 0], x[..., 1]
         fact1 = jnp.cos(jnp.sin(jnp.abs(x1**2 - x2**2))) ** 2 - 0.5
@@ -429,7 +444,8 @@ class Schwefel:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/schwefr.html
         terms = x * jnp.sin(jnp.sqrt(jnp.abs(x)))
         y = 418.9829 * x.shape[-1] - jnp.sum(terms, axis=-1)
@@ -454,7 +470,8 @@ class Shubert:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 2"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/shubertr.html
         x1, x2 = x[..., 0], x[..., 1]
         ii = jnp.arange(1, 6)

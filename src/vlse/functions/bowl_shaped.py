@@ -3,7 +3,8 @@
 from dataclasses import dataclass
 from functools import partial
 from typing import Literal
-from jaxtyping import Array, Float
+from beartype import beartype
+from jaxtyping import Array, Float, jaxtyped
 import jax
 import jax.numpy as jnp
 
@@ -31,7 +32,8 @@ class Bohachevsky:
             raise ValueError("Bohachevsky has three variants, 1 to 3")
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch 2"]) -> Float[Array, "*batch"]:
         x1, x2 = x[..., 0], x[..., 1]
         term1 = x1**2
         term2 = 2 * x2**2
@@ -70,7 +72,8 @@ class Perm0:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/perm0dbr.html
         ii = jnp.arange(1, x.shape[-1] + 1, dtype=x.dtype)
         xi = x[..., None, :] ** ii[..., None]
@@ -98,7 +101,8 @@ class RotatedHyperEllipsoid:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/rothypr.html
         inner = jnp.cumsum(x**2, axis=-1)
         y = jnp.sum(inner, axis=-1)
@@ -140,7 +144,8 @@ class Sphere:
         return 899 * (squared_weight_sum / 5460) ** 0.5
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         if self.rescaled:
             # port of R implementation from https://www.sfu.ca/~ssurjano/Code/spherefmodr.html
             ii = jnp.arange(1, x.shape[-1] + 1, dtype=x.dtype)
@@ -169,7 +174,8 @@ class SumPowers:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/sumpowr.html
         ii = jnp.arange(1, x.shape[-1] + 1)
         y = jnp.sum(jnp.abs(x) ** (ii + 1), axis=-1)
@@ -195,7 +201,8 @@ class SumSquares:
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/sumsqur.html
         ii = jnp.arange(1, x.shape[-1] + 1)
         y = jnp.sum(ii * x**2, axis=-1)
@@ -222,7 +229,8 @@ class Trid:
         return -self.d * (self.d + 4) * (self.d - 1) / 6
 
     @partial(jax.jit, static_argnums=0)
-    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @jaxtyped(typechecker=beartype)
+    def __call__(self, x: Float[Array, "*batch {self.d}"]) -> Float[Array, "*batch"]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/tridr.html
         sum1 = jnp.sum((x - 1) ** 2, axis=-1)
         sum2 = jnp.sum(x[..., 1:] * x[..., :-1], axis=-1)

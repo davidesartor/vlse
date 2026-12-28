@@ -54,7 +54,7 @@ MIN_IDS = [type(f).__name__ for f, _, _ in KNOWN_MINIMA]
 
 @pytest.mark.parametrize("f, argmin, ymin", KNOWN_MINIMA, ids=MIN_IDS)
 def test_ymin_is_attained_at_the_published_minimizer(f, argmin, ymin):
-    x = jnp.ravel(jnp.asarray(argmin))
+    x = jnp.ravel(jnp.asarray(argmin, dtype=float))
     assert float(f(x)) == pytest.approx(ymin, rel=1e-4, abs=1e-4)
     assert f.ymin == pytest.approx(ymin, rel=1e-4, abs=1e-4)
 
