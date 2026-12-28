@@ -7,18 +7,21 @@ from typing import Callable, NamedTuple, Optional
 import jax
 import jax.numpy as jnp
 from jax.flatten_util import ravel_pytree
-from jax.scipy.linalg import lu_factor, lu_solve
+from jax.scipy.linalg import cho_factor, cho_solve, solve_triangular
 from jaxtyping import Array, Bool, Float, Int, PyTree, Scalar
 
 MAX_STEP = 1e10  # scipy's `big` in lnsrlb, the step cap when nothing bounds the ray
 EXPANSION = 4.0  # scipy's xtrapu in dcsrch
+BURST = 3  # evaluations a search may take before the other lanes of a vmap move on
+NARROW = 0.1  # scipy's xtol in lnsrlb, the relative bracket width that ends a search
+NOISE = 10.0  # changes of f below NOISE * eps * (1 + |f|) are rounding, not information
 
 
 class LBFGSBState(NamedTuple):
     x: Float[Array, "p"]
     f: Scalar
     grad: Float[Array, "p"]
-    s_history: Float[Array, "m p"]
+    s_history: Float[Array, "m p"]  # oldest first, each pair scaled so that s @ y = 1
     y_history: Float[Array, "m p"]
     theta: Scalar
     n_updates: Int[Array, ""]
@@ -27,36 +30,39 @@ class LBFGSBState(NamedTuple):
     error: Scalar
     failed_linesearch: Bool[Array, ""]
     converged_ftol: Bool[Array, ""]
-    f_at_restart: Scalar
-    iteration_at_restart: Int[Array, ""]
 
 
-class _Hessian(NamedTuple):
-    """Compact form B = theta*I - W @ M @ W.T (eqs. 3.2-3.4), M held as an LU factorization."""
+class _Memory(NamedTuple):
+    """Curvature pairs and the two small matrices that make H @ v matrix-free of factorizations."""
 
+    s: Float[Array, "m p"]
+    y: Float[Array, "m p"]
+    r_inv: Float[Array, "m m"]  # inverse of triu(s @ y.T), zero on unfilled slots
+    yy: Float[Array, "m m"]  # y @ y.T, zero on unfilled slots, as are the next two
+    sy: Float[Array, "m m"]
+    ss: Float[Array, "m m"]
     theta: Scalar
-    w: Float[Array, "p l"]
-    m: Float[Array, "l l"]
-    m_lu: tuple[Float[Array, "l l"], Int[Array, "l"]]
-
-    def apply_m(self, v: Float[Array, "l ..."]) -> Float[Array, "l ..."]:
-        return lu_solve(self.m_lu, v)
+    n_updates: Int[Array, ""]
 
 
-class _CauchyPoint(NamedTuple):
-    x: Float[Array, "p"]
-    c: Float[Array, "l"]  # W.T @ (x_cauchy - x), reused by the subspace step
-    free: Bool[Array, "p"]  # variables not driven onto a bound by the Cauchy path
+class _Trial(NamedTuple):
+    """One point on the search ray."""
 
-
-class _Endpoint(NamedTuple):
-    """One end of the line-search bracket: the step and everything evaluated at it."""
-
-    alpha: Scalar
+    step: Scalar
     f: Scalar
-    df: Scalar
-    x: Float[Array, "p"]
-    grad: Float[Array, "p"]
+    slope: Scalar
+
+
+class _Search(NamedTuple):
+    direction: Float[Array, "p"]
+    start: _Trial
+    low: _Trial  # the best point seen, which the bracket always keeps
+    high: _Trial
+    bracketed: Bool[Array, ""]
+    settling: Bool[Array, ""]  # budget or bracket spent: the next evaluation, at `low`, is final
+    step: Scalar
+    max_step: Scalar
+    n_eval: Int[Array, ""]
 
 
 def projected_gradient_norm(
@@ -69,312 +75,358 @@ def projected_gradient_norm(
     return jnp.max(jnp.abs(jnp.clip(x - grad, lower, upper) - x))
 
 
-def _compact_hessian(state: LBFGSBState) -> _Hessian:
-    """W and M of the compact representation, eqs. 3.3-3.4."""
-    s_history, y_history, theta = state.s_history, state.y_history, state.theta
-    history_length = s_history.shape[0]
-
-    s_dot_y = s_history @ y_history.T
-    s_dot_s = s_history @ s_history.T
-    # unfilled slots get diagonal filler so M stays invertible; their W columns are zero
-    slots = jnp.arange(history_length)
-    empty = slots < history_length - state.n_updates
-    unfilled = jnp.diag(empty.astype(s_dot_y.dtype))
-    newest_sy = jnp.where(state.n_updates > 0, s_dot_y[-1, -1], 1.0)
-    newest_ss = jnp.where(state.n_updates > 0, s_dot_s[-1, -1], 1.0)
-    d_block = -jnp.diag(jnp.diag(s_dot_y)) + unfilled * newest_sy
-    l_block = jnp.tril(s_dot_y, -1)
-    ss_block = theta * (s_dot_s + unfilled * newest_ss)
-    m = jnp.block([[d_block, l_block.T], [l_block, ss_block]])
-    w = jnp.concatenate([y_history.T, theta * s_history.T], axis=1)
-    return _Hessian(theta, w, m, lu_factor(m))
+def _filled(memory: _Memory) -> Bool[Array, "m"]:
+    history_length = memory.s.shape[0]
+    return jnp.arange(history_length) >= history_length - memory.n_updates
 
 
-def _cauchy_point(
+def _push(
+    memory: _Memory, s: Float[Array, "p"], y: Float[Array, "p"], keep: Bool[Array, ""]
+) -> _Memory:
+    """Append a pair, dropping the oldest; a pair too flat to trust would corrupt the memory."""
+    curvature, y_dot_y = jnp.dot(s, y), jnp.dot(y, y)
+    keep = keep & (curvature > jnp.finfo(s.dtype).eps * y_dot_y)
+    scale = 1.0 / jnp.sqrt(jnp.where(keep, curvature, 1.0))
+    shift = lambda history, new: jnp.where(
+        keep, jnp.concatenate([history[1:], new[jnp.newaxis]]), history
+    )
+    s_history, y_history = shift(memory.s, scale * s), shift(memory.y, scale * y)
+    theta = jnp.where(keep, scale * scale * y_dot_y, memory.theta)
+
+    # dropping the oldest pair leaves a trailing block of the triangle, whose inverse is the
+    # same block of the inverse; the new column is one back substitution, already inverted
+    older = jnp.where(_filled(memory)[1:], 1.0, 0.0).astype(s.dtype)
+    border = lambda old, column, row, corner: jnp.where(
+        keep, jnp.block([[old[1:, 1:], column[:, jnp.newaxis]], [row, corner]]), old
+    )
+    s_new, y_new = s_history[-1], y_history[-1]
+    s_y_new = older * (s_history[:-1] @ y_new)
+    y_y_new = older * (y_history[:-1] @ y_new)
+    s_s_new = older * (s_history[:-1] @ s_new)
+    s_new_y = older * (y_history[:-1] @ s_new)
+    return _Memory(
+        s_history,
+        y_history,
+        border(memory.r_inv, -memory.r_inv[1:, 1:] @ s_y_new, jnp.zeros_like(s_y_new), 1.0),
+        border(memory.yy, y_y_new, y_y_new, theta),
+        border(memory.sy, s_y_new, s_new_y, 1.0),
+        border(memory.ss, s_s_new, s_s_new, jnp.dot(s_new, s_new)),
+        theta,
+        jnp.where(
+            keep, jnp.minimum(memory.n_updates + 1, s_history.shape[0]), memory.n_updates
+        ),
+    )
+
+
+def _wipe(memory: _Memory, when: Bool[Array, ""]) -> _Memory:
+    """Forget every pair; the stale histories are inert once `n_updates` masks them."""
+    return memory._replace(
+        r_inv=jnp.where(when, 0.0, memory.r_inv),
+        yy=jnp.where(when, 0.0, memory.yy),
+        sy=jnp.where(when, 0.0, memory.sy),
+        ss=jnp.where(when, 0.0, memory.ss),
+        theta=jnp.where(when, 1.0, memory.theta),
+        n_updates=jnp.where(when, 0, memory.n_updates),
+    )
+
+
+def _inverse_hessian_product(
+    memory: _Memory, v: Float[Array, "p"]
+) -> Float[Array, "p"]:
+    """H @ v from the compact inverse form (Byrd, Nocedal & Schnabel 1994, eq. 3.1)."""
+    gamma = 1.0 / memory.theta
+    a = memory.r_inv @ (memory.s @ v)
+    b = memory.r_inv.T @ (a + gamma * (memory.yy @ a - memory.y @ v))
+    return gamma * v + b @ memory.s - gamma * (a @ memory.y)
+
+
+def _bounded_step(
     x: Float[Array, "p"],
     grad: Float[Array, "p"],
     lower: Float[Array, "p"],
     upper: Float[Array, "p"],
-    hessian: _Hessian,
-    eps: float,
-) -> _CauchyPoint:
-    """Generalized Cauchy point (Algorithm CP): first minimiser along the projected gradient path."""
-    theta, w = hessian.theta, hessian.w
+    breakpoint_of: Float[Array, "p"],
+    memory: _Memory,
+    needed: Bool[Array, ""],
+) -> Float[Array, "p"]:
+    """Cauchy point then subspace minimum, for a path that meets the box (Byrd et al. 1995)."""
+    history_length, theta = memory.s.shape[0], memory.theta
+    filled = _filled(memory)
+    filler = jnp.diag(jnp.where(filled, 0.0, 1.0).astype(x.dtype))
+    s, y = memory.s, memory.y
+    both_filled = filled[:, jnp.newaxis] & filled
+    # W = [y; theta s], only ever applied: stale rows are masked in the small results
+    scale = jnp.concatenate([1.0 * filled, theta * filled]).astype(x.dtype)
+    w_dot = lambda v: scale * jnp.concatenate([y @ v, s @ v])
 
-    # each coordinate's bound hit, in crossing order
-    bound_gap = jnp.where(grad < 0.0, x - upper, x - lower)
-    breakpoint_of = jnp.where(jnp.abs(grad) < eps, jnp.inf, bound_gap / grad)
-    direction = jnp.where(breakpoint_of < eps, 0.0, -grad)
+    # B = theta I - W M W^T with M = T^T diag(1, -1) T, eliminated onto one SPD block (scipy's
+    # formt); never multiplied out, since that cancels and in f32 bends the path below
+    s_dot_y = memory.sy
+    lower_sy, eye = jnp.tril(s_dot_y, -1), jnp.eye(history_length, dtype=x.dtype)
+    middle = jnp.linalg.cholesky(theta * memory.ss + lower_sy @ lower_sy.T + filler)
+    half_m = solve_triangular(middle, jnp.column_stack([lower_sy, eye]), lower=True)
+    t_w_dot = lambda v: jnp.concatenate([half_m @ v, v[:history_length]])
+    sign = jnp.repeat(jnp.array([1.0, -1.0], x.dtype), history_length)
+
+    # walk the projected gradient path to the first minimiser of the model, Algorithm CP
+    direction = jnp.where(breakpoint_of > 0.0, -grad, 0.0)
     x_bound = jnp.where(direction > 0.0, upper, jnp.where(direction < 0.0, lower, x))
-    order = jnp.argsort(breakpoint_of, axis=-1)
-    breakpoints = breakpoint_of[order]
-    widths = jnp.diff(jnp.pad(breakpoints, (1, 0), "constant"))
+
+    def after(t: Scalar, j: Int[Array, ""]) -> tuple[Scalar, Int[Array, ""]]:
+        """The next breakpoint in (t, index) order; few are crossed, so scans beat a sort."""
+        later = (breakpoint_of > t) | ((breakpoint_of == t) & (jnp.arange(x.shape[0]) > j))
+        ahead = jnp.where(later, breakpoint_of, jnp.inf)
+        nearest = jnp.argmin(ahead)
+        return ahead[nearest], nearest
 
     class Walk(NamedTuple):
-        """Path quadratic at the current segment: c = W.T @ (x_path - x), p = W.T @ d."""
+        """The path quadratic from the last crossing: c = T W (x_path - x), p = T W d."""
 
-        crossed: Int[Array, ""]
+        next_t: Scalar
+        next_j: Int[Array, ""]
+        t: Scalar
         df: Scalar
         ddf: Scalar
         c: Float[Array, "l"]
         p: Float[Array, "l"]
 
-    def keep_crossing(walk: Walk) -> Bool[Array, ""]:
-        return (-walk.df / walk.ddf >= widths[walk.crossed]) & (
-            walk.crossed < x.shape[-1]
-        )
+    def crossing(walk: Walk) -> Bool[Array, ""]:
+        # under vmap the walk lasts as long as its longest lane: only lanes in need may prolong it
+        reaches = walk.t - walk.df / walk.ddf >= walk.next_t
+        return needed & jnp.isfinite(walk.next_t) & reaches
 
-    def cross_breakpoint(walk: Walk) -> Walk:
-        j = order[walk.crossed]
-        width = widths[walk.crossed]
+    def cross(walk: Walk) -> Walk:
+        t, j = walk.next_t, walk.next_j
+        g, w_j = grad[j], t_w_dot(scale * jnp.concatenate([y[:, j], s[:, j]]))
+        width = t - walk.t
         c = walk.c + width * walk.p
-        # M is symmetric, so one solve against w[j] serves every quadratic term
-        wj_m = hessian.apply_m(w[j])
+        m_w = sign * w_j
         df = (
             walk.df
             + width * walk.ddf
-            + grad[j] ** 2
-            + theta * grad[j] * (x_bound[j] - x[j])
-            - grad[j] * jnp.dot(wj_m, c)
+            + g * g
+            + theta * g * (x_bound[j] - x[j])
+            - g * jnp.dot(m_w, c)
         )
         ddf = (
             walk.ddf
-            - theta * grad[j] ** 2
-            - 2.0 * grad[j] * jnp.dot(wj_m, walk.p)
-            - grad[j] ** 2 * jnp.dot(wj_m, w[j])
+            - theta * g * g
+            - 2.0 * g * jnp.dot(m_w, walk.p)
+            - g * g * jnp.dot(m_w, w_j)
         )
         return Walk(
-            walk.crossed + 1, df, jnp.maximum(eps, ddf), c, walk.p + grad[j] * w[j]
+            *after(t, j), t, df, jnp.maximum(ddf, ddf_floor), c, walk.p + g * w_j
         )
 
-    # few breakpoints are ever crossed, so the sequential walk beats vectorizing (measured on GPU)
-    start = jnp.argmax(jnp.concatenate([breakpoints > eps, jnp.ones([1], dtype=bool)]))
-    p0 = w.T @ direction
-    df0 = -jnp.dot(direction, direction)
-    ddf0 = -theta * df0 - jnp.dot(hessian.apply_m(p0), p0)
-    c0 = jnp.zeros(w.shape[-1:], dtype=w.dtype)
+    p = t_w_dot(w_dot(direction))
+    df = -jnp.dot(direction, direction)
+    ddf_floor = jnp.finfo(x.dtype).eps * jnp.maximum(-theta * df, jnp.finfo(x.dtype).tiny)
+    ddf = jnp.maximum(-theta * df - p @ (sign * p), ddf_floor)
     walk = jax.lax.while_loop(
-        keep_crossing, cross_breakpoint, Walk(start, df0, ddf0, c0, p0)
+        crossing,
+        cross,
+        Walk(
+            *after(jnp.zeros((), x.dtype), jnp.array(x.shape[0])),
+            jnp.zeros((), x.dtype),
+            df,
+            ddf,
+            jnp.zeros_like(p),
+            p,
+        ),
+    )
+    width = jnp.maximum(-walk.df / walk.ddf, 0.0)
+    c = walk.c + width * walk.p
+    free = (breakpoint_of > walk.next_t) | (
+        (breakpoint_of == walk.next_t) & (jnp.arange(x.shape[0]) >= walk.next_j)
+    )
+    cauchy = jnp.where(
+        free, jnp.clip(x + (walk.t + width) * direction, lower, upper), x_bound
     )
 
-    # the stop segment holds its own minimiser; everything crossed before it sits on a bound
-    final_width = jnp.nan_to_num(jnp.maximum(-walk.df / walk.ddf, 0.0), nan=0.0)
-    last_breakpoint = breakpoints[jnp.maximum(walk.crossed - 1, 0)]
-    t = jnp.where(walk.crossed > 0, last_breakpoint, 0.0) + final_width
-    c = walk.c + final_width * walk.p
-    # scatter back through the permutation rather than argsort it (GPU scatter restriction)
-    free_sorted = jnp.arange(x.shape[-1]) >= walk.crossed
-    free = jnp.zeros_like(free_sorted).at[order].set(free_sorted)
-    x_cauchy = jnp.where(free, x + t * direction, x_bound)
-    return _CauchyPoint(x_cauchy, c, free)
+    # minimise over the free variables: a quasi-definite system, factored as two SPD blocks
+    # formed without cancellation (scipy's formk), then the step truncated at the box, eq. 5.8
+    on_half, on_top = jnp.split(sign * c, 2)
+    on_y, on_s = jnp.split(scale * (on_half @ half_m), 2)
+    on_y = on_y + filled * on_top
+    residual = jnp.where(
+        free, grad + theta * (cauchy - x) - on_y @ y - on_s @ s, 0.0
+    )
+    s_active, y_free = jnp.where(free, 0.0, s), jnp.where(free, y, 0.0)
+    gram = lambda a, b: jnp.where(both_filled, a @ b.T, 0.0)
+    p_chol = jnp.linalg.cholesky(
+        jnp.eye(history_length, dtype=x.dtype) + gram(y_free, y) / theta
+    )
+    coupling = gram(s_active, y) - jnp.triu(s_dot_y) - filler
+    rhs_y, rhs_s = jnp.split(w_dot(residual), 2)
+    halves = solve_triangular(p_chol, jnp.column_stack([coupling.T, rhs_y]), lower=True)
+    half, half_rhs = halves[:, :-1], halves[:, -1]
+    schur = theta * gram(s_active, s) + half.T @ half
+    b = cho_solve(cho_factor(schur, lower=True), rhs_s + half.T @ half_rhs)
+    a = solve_triangular(p_chol, half @ b - half_rhs, lower=True, trans=1)
+    newton = jnp.where(
+        free, -residual / theta - ((filled * a) @ y + theta * ((filled * b) @ s)) / theta**2, 0.0
+    )
+    moving = newton != 0.0
+    room = jnp.where(newton > 0.0, upper - cauchy, lower - cauchy)
+    reach = jnp.min(jnp.where(moving, room / jnp.where(moving, newton, 1.0), jnp.inf))
+    return cauchy + jnp.minimum(reach, 1.0) * newton - x
 
 
-def _subspace_minimum(
+def _direction(
     x: Float[Array, "p"],
     grad: Float[Array, "p"],
     lower: Float[Array, "p"],
     upper: Float[Array, "p"],
-    hessian: _Hessian,
-    cauchy: _CauchyPoint,
+    memory: _Memory,
+    needed: Bool[Array, ""],
+    bounded: bool,
 ) -> Float[Array, "p"]:
-    """Direct primal minimisation over the free variables, eqs. 5.4-5.11."""
-    theta, w = hessian.theta, hessian.w
+    """Step to the model's minimiser over the box; of no use unless `needed`."""
+    quasi_newton = -_inverse_hessian_product(memory, grad)
+    if not bounded:
+        return quasi_newton
 
-    # Newton step, eqs. 5.10-5.11 with the nested Woodbury solves collapsed into one
-    w_free = jnp.where(cauchy.free[:, jnp.newaxis], w, 0.0)
-    residual = grad + theta * (cauchy.x - x) - w_free @ hessian.apply_m(cauchy.c)
-    reduced = hessian.m - w_free.T @ w_free / theta
-    correction = w_free @ jnp.linalg.solve(reduced, w_free.T @ residual) / theta**2
-    newton = -residual / theta - correction
-
-    # truncate the step at the box, eq. 5.8
-    moving = cauchy.free & (jnp.abs(newton) > 0.0)
-    safe_newton = jnp.where(jnp.abs(newton) > 0.0, newton, 1.0)
-    to_bound = jnp.maximum(
-        (upper - cauchy.x) / safe_newton, (lower - cauchy.x) / safe_newton
+    # the Cauchy step g@g / g@B@g is at most g@H@g / g@g (Cauchy-Schwarz), so when no bound sits
+    # that close, and the full step is feasible, the box is not felt and B is never needed
+    room = jnp.where(grad > 0.0, x - lower, x - upper)
+    breakpoint_of = jnp.where(grad != 0.0, room / jnp.where(grad != 0.0, grad, 1.0), jnp.inf)
+    cauchy_limit = -jnp.dot(grad, quasi_newton) / jnp.dot(grad, grad)
+    full_step = x + quasi_newton
+    interior = (jnp.min(breakpoint_of) > cauchy_limit) & jnp.all(
+        (full_step >= lower) & (full_step <= upper)
     )
-    scale = jnp.minimum(jnp.min(jnp.where(moving, to_bound, 1.0), axis=-1), 1.0)
-    return jnp.where(cauchy.free, cauchy.x + scale * newton, cauchy.x)
+    # without memory B = I and the model is separable: its minimiser is the projection
+    fresh = memory.n_updates == 0
+    direction = jnp.where(fresh, jnp.clip(x - grad, lower, upper) - x, quasi_newton)
+
+    felt = needed & ~(interior | fresh)
+    # a loop of at most one pass rather than a cond: under vmap a cond always runs both sides,
+    # this runs only when some lane needs it
+    return jax.lax.while_loop(
+        lambda carry: carry[0],
+        lambda _: (
+            jnp.array(False),
+            _bounded_step(x, grad, lower, upper, breakpoint_of, memory, felt),
+        ),
+        (felt, direction),
+    )[1]
 
 
-def _step_sizes(
+def _begin_search(
     x: Float[Array, "p"],
-    direction: Float[Array, "p"],
+    f: Scalar,
+    grad: Float[Array, "p"],
     lower: Float[Array, "p"],
     upper: Float[Array, "p"],
+    direction: Float[Array, "p"],
     first_iteration: Bool[Array, ""],
-) -> tuple[Scalar, Scalar]:
-    """How long the first trial step is and how far the search ray may run, scipy's lnsrlb."""
-    constrained = jnp.any(jnp.isfinite(lower) | jnp.isfinite(upper))
-    boxed = jnp.all(jnp.isfinite(lower) & jnp.isfinite(upper))
-
-    # longest step that stays in the box
-    advancing = direction != 0.0
-    gap = jnp.where(direction > 0.0, upper - x, lower - x)
-    safe_direction = jnp.where(advancing, direction, 1.0)
-    feasible = jnp.min(jnp.where(advancing, gap / safe_direction, jnp.inf))
-
-    # a constrained problem never overshoots its own subspace minimiser on the first iteration
-    max_step = jnp.where(
-        constrained, jnp.where(first_iteration, 1.0, feasible), MAX_STEP
-    )
-    max_step = jnp.clip(max_step, 0.0, MAX_STEP)
+    constrained: Bool[Array, ""],
+    boxed: Bool[Array, ""],
+    bounded: bool,
+) -> _Search:
+    """The first trial step and how far the ray may run, scipy's lnsrlb."""
     unit_step = 1.0 / jnp.linalg.norm(direction)
-    initial_step = jnp.where(first_iteration & ~boxed, unit_step, 1.0)
-    return jnp.minimum(initial_step, max_step), max_step
+    max_step = jnp.asarray(MAX_STEP, x.dtype)
+    if bounded:
+        moving = direction != 0.0
+        room = jnp.where(direction > 0.0, upper - x, lower - x)
+        feasible = jnp.min(
+            jnp.where(moving, room / jnp.where(moving, direction, 1.0), jnp.inf)
+        )
+        # a constrained problem never overshoots its own model minimiser on the first iteration
+        max_step = jnp.where(
+            constrained, jnp.where(first_iteration, 1.0, feasible), MAX_STEP
+        )
+        max_step = jnp.clip(max_step, 0.0, MAX_STEP)
+        unit_step = jnp.where(boxed, 1.0, unit_step)
+    step = jnp.minimum(jnp.where(first_iteration, unit_step, 1.0), max_step)
+    zero = jnp.zeros((), x.dtype)
+    start = _Trial(zero, f, jnp.dot(grad, direction))
+    return _Search(
+        direction,
+        start,
+        low=start,
+        high=start._replace(step=max_step),
+        bracketed=jnp.array(False),
+        settling=jnp.array(False),
+        step=step,
+        max_step=max_step,
+        n_eval=jnp.array(0),
+    )
 
 
-def _wolfe_search(
-    evaluate: Callable[[Scalar], _Endpoint],
-    start: _Endpoint,
-    initial_step: Scalar,
-    max_step: Scalar,
+def _interpolate(low: _Trial, high: _Trial) -> Scalar:
+    """scipy's dcstep: the cubic minimiser when it is nearer the best end than the quadratic's,
+    otherwise their midpoint; bisection where either is degenerate."""
+    width = high.step - low.step
+    safe_width = jnp.where(width != 0.0, width, 1.0)
+    d1 = low.slope + high.slope + 3.0 * (low.f - high.f) / safe_width
+    radicand = d1 * d1 - low.slope * high.slope
+    d2 = jnp.sign(width) * jnp.sqrt(jnp.maximum(radicand, 0.0))
+    denominator = high.slope - low.slope + 2.0 * d2
+    cubic = 1.0 - (high.slope + d2 - d1) / jnp.where(denominator != 0.0, denominator, 1.0)
+    cubic = jnp.where((radicand >= 0.0) & (denominator != 0.0), cubic, 0.5)
+    curvature = 2.0 * (high.f - low.f - low.slope * width)
+    quadratic = jnp.where(
+        curvature > 0.0,
+        -low.slope * width / jnp.where(curvature > 0.0, curvature, 1.0),
+        0.5,
+    )
+    fraction = jnp.where(
+        jnp.abs(cubic) < jnp.abs(quadratic), cubic, 0.5 * (cubic + quadratic)
+    )
+    return low.step + jnp.clip(jnp.nan_to_num(fraction, nan=0.5), 0.1, 0.9) * width
+
+
+def _judge(
+    search: _Search,
+    trial: _Trial,
     max_evaluations: int | Int[Array, ""],
     c1: float | Float[Array, ""],
     c2: float | Float[Array, ""],
-    eps: float,
-) -> tuple[_Endpoint, Int[Array, ""]]:
-    """Strong-Wolfe search, Nocedal & Wright Alg. 3.5-3.6 as one loop.
+) -> tuple[_Search, Bool[Array, ""], Bool[Array, ""]]:
+    """Strong-Wolfe search, one evaluation at a time: (next search, accepted, failed)."""
+    start, low, high = search.start, search.low, search.high
+    n_eval = search.n_eval + 1
+    noise = NOISE * jnp.finfo(trial.f.dtype).eps * (1.0 + jnp.abs(start.f))
+    decreases = trial.f <= start.f + c1 * trial.step * start.slope
 
-    Expansion pushes the step out until the minimum is bracketed, zoom then shrinks
-    the bracket around it. Returns the best endpoint and the evaluation count.
-    """
-
-    class Search(NamedTuple):
-        n_eval: Int[Array, ""]
-        trial: Scalar
-        best: _Endpoint  # the low end: the best point seen, which the bracket keeps
-        hi: Scalar
-        f_hi: Scalar
-        df_hi: Scalar
-        bracketed: Bool[Array, ""]
-        done: Bool[Array, ""]
-
-    def searching(search: Search) -> Bool[Array, ""]:
-        return (search.n_eval < max_evaluations) & ~search.done
-
-    def refine(search: Search) -> Search:
-        # zoom's trial, scipy's dcstep: the Hermite cubic minimiser when it sits closer to the
-        # best end than the quadratic's, otherwise their midpoint; bisection if degenerate
-        width = search.hi - search.best.alpha
-        safe_width = jnp.where(width != 0.0, width, 1.0)
-        d1 = (
-            search.best.df
-            + search.df_hi
-            + 3.0 * (search.best.f - search.f_hi) / safe_width
-        )
-        radicand = d1 * d1 - search.best.df * search.df_hi
-        d2 = jnp.sign(width) * jnp.sqrt(jnp.maximum(radicand, 0.0))
-        cubic_denominator = search.df_hi - search.best.df + 2.0 * d2
-        cubic = search.hi - width * (search.df_hi + d2 - d1) / jnp.where(
-            cubic_denominator != 0.0, cubic_denominator, 1.0
-        )
-        cubic_fraction = jnp.where(
-            (radicand >= 0.0) & (cubic_denominator != 0.0),
-            (cubic - search.best.alpha) / safe_width,
-            0.5,
-        )
-        quad_denominator = 2.0 * (search.f_hi - search.best.f - search.best.df * width)
-        quad_fraction = jnp.where(
-            quad_denominator > 0.0, -search.best.df * width / quad_denominator, 0.5
-        )
-        fraction = jnp.where(
-            jnp.abs(cubic_fraction) < jnp.abs(quad_fraction),
-            cubic_fraction,
-            0.5 * (cubic_fraction + quad_fraction),
-        )
-        fraction = jnp.clip(jnp.nan_to_num(fraction, nan=0.5), 0.1, 0.9)
-        inside = search.best.alpha + fraction * width
-        trial = evaluate(jnp.where(search.bracketed, inside, search.trial))
-
-        # expansion: an Armijo violation closes the bracket (negated so a non-finite value
-        # counts as a violation), a still-negative slope pushes the step out further
-        overshoots = ~(trial.f <= start.f + c1 * trial.alpha * start.df) | (
-            (trial.f >= search.best.f) & (search.n_eval > 0)
-        )
-        turned = trial.df >= 0.0
-        satisfied = jnp.abs(trial.df) <= -c2 * start.df
-        stalled = trial.alpha >= max_step
-        closed = search._replace(
-            hi=trial.alpha, f_hi=trial.f, df_hi=trial.df, bracketed=jnp.array(True)
-        )
-        advanced = search._replace(
-            best=trial,
-            hi=search.best.alpha,
-            f_hi=search.best.f,
-            df_hi=search.best.df,
-            bracketed=turned & ~satisfied & ~stalled,
-            done=satisfied | stalled,
-        )
-        expanded = jax.tree.map(
-            lambda a, b: jnp.where(overshoots, a, b), closed, advanced
-        )
-        expanded = expanded._replace(
-            trial=jnp.minimum(EXPANSION * trial.alpha, max_step)
-        )
-
-        # zoom: an improving trial becomes the new best end, a failing one the new far end;
-        # a bracket whose ends are indistinguishable in the working dtype cannot shrink further
-        improves = (trial.f <= start.f + c1 * trial.alpha * start.df) & (
-            trial.f < search.best.f
-        )
-        flip = trial.df * (search.hi - search.best.alpha) >= 0.0
-        exhausted = jnp.abs(trial.f - search.best.f) <= eps * (
-            1.0 + jnp.abs(search.best.f)
-        )
-        accepted = search._replace(
-            best=trial,
-            hi=jnp.where(flip, search.best.alpha, search.hi),
-            f_hi=jnp.where(flip, search.best.f, search.f_hi),
-            df_hi=jnp.where(flip, search.best.df, search.df_hi),
-            done=jnp.abs(trial.df) <= -c2 * start.df,
-        )
-        rejected = search._replace(
-            hi=trial.alpha, f_hi=trial.f, df_hi=trial.df, done=exhausted
-        )
-        shrunk = jax.tree.map(
-            lambda a, b: jnp.where(improves, a, b), accepted, rejected
-        )
-        shrunk = shrunk._replace(trial=trial.alpha)
-
-        chosen = jax.tree.map(
-            lambda a, b: jnp.where(search.bracketed, a, b), shrunk, expanded
-        )
-        return chosen._replace(n_eval=search.n_eval + 1)
-
-    init = Search(
-        n_eval=jnp.array(0),
-        trial=initial_step,
-        best=start,
-        hi=max_step,
-        f_hi=start.f,
-        df_hi=start.df,
-        bracketed=jnp.array(False),
-        done=jnp.array(False),
+    # once f only moves by rounding, the slope decides alone (Hager & Zhang's approximate Wolfe)
+    flat = jnp.abs(trial.f - low.f) <= noise
+    satisfied = (decreases | (jnp.abs(trial.f - start.f) <= noise)) & (
+        jnp.abs(trial.slope) <= -c2 * start.slope
     )
-    search = jax.lax.while_loop(searching, refine, init)
-    return search.best, search.n_eval
+    capped = (trial.step >= search.max_step) & decreases & ~search.bracketed
+    accepted = satisfied | capped | search.settling
 
+    # shrink the bracket around the minimum, or push the step out until there is one;
+    # comparisons are negated so that a non-finite trial counts as too far
+    too_far = jnp.where(
+        flat, ~(trial.slope < 0.0), ~(decreases & (trial.f < low.f))
+    )
+    passed = trial.slope * (high.step - low.step) >= 0.0
+    pick = lambda which, a, b: jax.tree.map(lambda u, v: jnp.where(which, u, v), a, b)
+    next_high = pick(too_far, trial, pick(passed, low, high))
+    next_low = pick(too_far, low, trial)
+    bracketed = search.bracketed | too_far | passed
+    expanded = jnp.minimum(EXPANSION * trial.step, search.max_step)
+    step = jnp.where(bracketed, _interpolate(next_low, next_high), expanded)
 
-def _update_memory(
-    state: LBFGSBState, s: Float[Array, "p"], y: Float[Array, "p"], eps: float
-) -> LBFGSBState:
-    """History update, scipy's matupd: a pair too flat to trust would corrupt the whole memory."""
-    curvature = jnp.dot(y, s)
-    keep = curvature > eps * jnp.dot(y, y)
-    push = lambda history, new: jnp.where(
-        keep, jnp.roll(history, -1, axis=0).at[-1].set(new), history
+    narrow = bracketed & (
+        jnp.abs(next_high.step - next_low.step)
+        <= NARROW * jnp.maximum(next_high.step, next_low.step)
     )
-    return state._replace(
-        s_history=push(state.s_history, s),
-        y_history=push(state.y_history, y),
-        theta=jnp.where(keep, jnp.dot(y, y) / curvature, state.theta),
-        n_updates=jnp.where(
-            keep,
-            jnp.minimum(state.n_updates + 1, state.s_history.shape[0]),
-            state.n_updates,
-        ),
+    exhausted = ~accepted & (narrow | (n_eval >= max_evaluations))
+    failed = (exhausted & (next_low.step == 0.0)) | ~(start.slope < 0.0)
+    search = search._replace(
+        low=next_low,
+        high=next_high,
+        bracketed=bracketed,
+        settling=exhausted,
+        step=jnp.where(exhausted, next_low.step, step),
+        n_eval=n_eval,
     )
+    return search, accepted & ~failed, failed
 
 
 def minimise(
@@ -398,113 +450,188 @@ def minimise(
     `ftol` is scipy's: also stop once an iteration's relative decrease of f falls below it.
     """
     x0_flat, unravel = ravel_pytree(x0)
+    bounded = bounds is not None
     lower, upper = (
-        (-jnp.inf * jnp.ones_like(x0_flat), jnp.inf * jnp.ones_like(x0_flat))
-        if bounds is None
-        else (
+        (
             ravel_pytree(
                 jax.tree.map(lambda leaf, b: jnp.broadcast_to(b, leaf.shape), x0, bound)
-            )[0]
+            )[0].astype(x0_flat.dtype)
             for bound in bounds
         )
+        if bounded
+        else (jnp.full_like(x0_flat, -jnp.inf), jnp.full_like(x0_flat, jnp.inf))
     )
+    constrained = jnp.any(jnp.isfinite(lower) | jnp.isfinite(upper))
+    boxed = jnp.all(jnp.isfinite(lower) & jnp.isfinite(upper))
+    dtype = x0_flat.dtype
+    eps = float(jnp.finfo(dtype).eps)
 
     def value_and_grad(x):
         return jax.value_and_grad(lambda flat: fun(unravel(flat), *args))(x)
 
+    class Loop(NamedTuple):
+        x: Float[Array, "p"]
+        f: Scalar
+        grad: Float[Array, "p"]
+        memory: _Memory
+        search: _Search
+        iteration: Int[Array, ""]
+        n_fun_eval: Int[Array, ""]
+        error: Scalar
+        best_error: Scalar
+        n_stalled: Int[Array, ""]  # iterations in a row without progress in f or in error
+        failed: Bool[Array, ""]
+        converged_ftol: Bool[Array, ""]
+
+    def running(loop: Loop) -> Bool[Array, ""]:
+        return (
+            (loop.error > tol)
+            & (loop.iteration < max_iterations)
+            & ~loop.failed
+            & ~loop.converged_ftol
+        )
+
+    class Burst(NamedTuple):
+        search: _Search
+        x: Float[Array, "p"]
+        f: Scalar
+        grad: Float[Array, "p"]
+        accepted: Bool[Array, ""]
+        broken: Bool[Array, ""]
+        n_eval: Int[Array, ""]
+
+    def begin_search(x, f, grad, direction, first_iteration) -> _Search:
+        return _begin_search(
+            x, f, grad, lower, upper, direction, first_iteration, constrained, boxed, bounded
+        )
+
+    def advance(loop: Loop) -> Loop:
+        """A burst of evaluations, then a new iteration if the search ended. Under vmap a model
+        update costs every lane, so searches get a few tries to finish together, but a long one
+        carries over instead of holding up the rest."""
+
+        def evaluate(burst: Burst) -> Burst:
+            x = loop.x + burst.search.step * burst.search.direction
+            if bounded:
+                x = jnp.clip(x, lower, upper)
+            f, grad = value_and_grad(x)
+            trial = _Trial(burst.search.step, f, jnp.dot(grad, burst.search.direction))
+            search, accepted, broken = _judge(burst.search, trial, max_linesearch, c1, c2)
+            return Burst(search, x, f, grad, accepted, broken, burst.n_eval + 1)
+
+        no = jnp.array(False)
+        live = running(loop)  # under vmap finished lanes still pass through here
+        burst = Burst(loop.search, loop.x, loop.f, loop.grad, no, no, jnp.array(0))
+        if bounded:
+            burst = jax.lax.while_loop(
+                lambda burst: live
+                & ~(burst.accepted | burst.broken)
+                & (burst.n_eval < BURST),
+                evaluate,
+                burst,
+            )
+        else:  # without a box the model update is too cheap to be worth waiting for
+            burst = evaluate(burst)
+        search, x_trial, f_trial, grad_trial, accepted, broken, n_eval = burst
+        broken = broken | (accepted & jnp.all(x_trial == loop.x))
+        accepted = accepted & ~broken
+
+        x = jnp.where(accepted, x_trial, loop.x)
+        f = jnp.where(accepted, f_trial, loop.f)
+        grad = jnp.where(accepted, grad_trial, loop.grad)
+        error = jnp.where(
+            accepted, projected_gradient_norm(x, grad, lower, upper), loop.error
+        )
+
+        # crawling at the noise floor is the end of the road, whatever the memory
+        decrease = loop.f - f
+        progressed = (decrease > NOISE * eps * (1.0 + jnp.abs(f))) | (
+            error < 0.9 * loop.best_error
+        )
+        n_stalled = jnp.where(
+            accepted, jnp.where(progressed, 0, loop.n_stalled + 1), loop.n_stalled
+        )
+        # a failed search with memory to blame retries as steepest descent; without, it is final
+        failed = (broken & (loop.memory.n_updates == 0)) | (n_stalled >= history_length)
+        converged_ftol = (
+            (ftol > 0.0)
+            & accepted
+            & (decrease <= ftol * jnp.maximum(jnp.maximum(jnp.abs(loop.f), jnp.abs(f)), 1.0))
+        )
+        iteration = loop.iteration + accepted
+
+        ended = accepted | broken
+        memory = _wipe(
+            _push(loop.memory, x - loop.x, grad - loop.grad, accepted), broken
+        )
+        finished = failed | converged_ftol | (error <= tol) | (iteration >= max_iterations)
+        needed = live & ended & ~finished
+        direction = _direction(x, grad, lower, upper, memory, needed, bounded)
+        search = jax.tree.map(
+            lambda new, old: jnp.where(ended, new, old),
+            begin_search(x, f, grad, direction, iteration == 0),
+            search,
+        )
+        return Loop(
+            x,
+            f,
+            grad,
+            memory,
+            search,
+            iteration,
+            loop.n_fun_eval + n_eval,
+            error,
+            jnp.minimum(loop.best_error, error),
+            n_stalled,
+            failed,
+            converged_ftol,
+        )
+
     x = jnp.clip(x0_flat, lower, upper)
     f, grad = value_and_grad(x)
-    eps = float(jnp.finfo(x.dtype).eps)
-    init = LBFGSBState(
-        x=x,
-        f=f,
-        grad=grad,
-        s_history=jnp.zeros((history_length, x.shape[0]), dtype=x.dtype),
-        y_history=jnp.zeros((history_length, x.shape[0]), dtype=x.dtype),
-        theta=jnp.array(1.0, dtype=x.dtype),
+    error = projected_gradient_norm(x, grad, lower, upper)
+    memory = _Memory(
+        s=jnp.zeros((history_length, x.shape[0]), dtype),
+        y=jnp.zeros((history_length, x.shape[0]), dtype),
+        r_inv=jnp.zeros((history_length, history_length), dtype),
+        yy=jnp.zeros((history_length, history_length), dtype),
+        sy=jnp.zeros((history_length, history_length), dtype),
+        ss=jnp.zeros((history_length, history_length), dtype),
+        theta=jnp.ones((), dtype),
         n_updates=jnp.array(0),
-        iteration=jnp.array(0),
-        n_fun_eval=jnp.array(1),
-        error=projected_gradient_norm(x, grad, lower, upper),
-        # a non-finite start can't be searched from; flag it instead of iterating on NaN
-        failed_linesearch=~jnp.isfinite(f),
-        converged_ftol=jnp.array(False),
-        f_at_restart=jnp.array(jnp.inf, dtype=f.dtype),
-        iteration_at_restart=jnp.array(0),
     )
-
-    def unconverged(state: LBFGSBState) -> Bool[Array, ""]:
-        return (
-            (state.error > tol)
-            & (state.iteration < max_iterations)
-            & ~state.failed_linesearch
-            & ~state.converged_ftol
-        )
-
-    def step(state: LBFGSBState) -> LBFGSBState:
-        x, f, grad = state.x, state.f, state.grad
-        hessian = _compact_hessian(state)
-        cauchy = _cauchy_point(x, grad, lower, upper, hessian, eps)
-        x_subspace = _subspace_minimum(x, grad, lower, upper, hessian, cauchy)
-
-        direction = x_subspace - x
-        initial_step, max_step = _step_sizes(
-            x, direction, lower, upper, state.iteration == 0
-        )
-
-        def evaluate(alpha: Scalar) -> _Endpoint:
-            x_trial = jnp.clip(x + alpha * direction, lower, upper)
-            f_trial, grad_trial = value_and_grad(x_trial)
-            return _Endpoint(
-                alpha, f_trial, jnp.dot(grad_trial, direction), x_trial, grad_trial
-            )
-
-        start = _Endpoint(
-            jnp.zeros((), dtype=x.dtype), f, jnp.dot(grad, direction), x, grad
-        )
-        best, n_eval = _wolfe_search(
-            evaluate, start, initial_step, max_step, max_linesearch, c1, c2, eps
-        )
-        # scipy's driver on a failed search: with history to blame, wipe the memory and let
-        # the next iteration retry as steepest descent; a failure on fresh memory is final
-        failed = (best.alpha == 0.0) | jnp.all(best.x == x)
-        # a restart must be earned by real progress since the last one, or the
-        # wipe/stall cycle burns the whole iteration budget
-        progress = state.f_at_restart - best.f
-        meaningful = eps**0.5 * jnp.maximum(1.0, jnp.abs(best.f))
-        restart = failed & (state.n_updates > 0) & (progress > meaningful)
-        # after a restart the solver is on probation: crawling without meaningful
-        # progress for a full memory rebuild is the same dead end scipy aborts on
-        stalled = (progress <= meaningful) & (
-            state.iteration - state.iteration_at_restart >= 2 * history_length
-        )
-
-        state = _update_memory(state, best.x - x, best.grad - grad, eps)
-        state = state._replace(
-            s_history=jnp.where(restart, 0.0, state.s_history),
-            y_history=jnp.where(restart, 0.0, state.y_history),
-            theta=jnp.where(restart, 1.0, state.theta),
-            n_updates=jnp.where(restart, 0, state.n_updates),
-            f_at_restart=jnp.where(restart, best.f, state.f_at_restart),
-            iteration_at_restart=jnp.where(
-                restart, state.iteration + 1, state.iteration_at_restart
-            ),
-        )
-        return state._replace(
-            x=best.x,
-            f=best.f,
-            grad=best.grad,
-            iteration=state.iteration + 1,
-            n_fun_eval=state.n_fun_eval + n_eval,
-            error=projected_gradient_norm(best.x, best.grad, lower, upper),
-            failed_linesearch=(failed & ~restart) | stalled,
-            converged_ftol=(ftol > 0.0)
-            & ~failed
-            & (
-                (f - best.f)
-                <= ftol * jnp.maximum(jnp.maximum(jnp.abs(f), jnp.abs(best.f)), 1.0)
-            ),
-        )
-
-    state = jax.lax.while_loop(unconverged, step, init)
-    return state._replace(x=unravel(state.x), grad=unravel(state.grad))
+    # with an empty memory the first step is the projected gradient step, no model needed
+    first_direction = jnp.clip(x - grad, lower, upper) - x
+    loop = jax.lax.while_loop(
+        running,
+        advance,
+        Loop(
+            x,
+            f,
+            grad,
+            memory,
+            begin_search(x, f, grad, first_direction, jnp.array(True)),
+            iteration=jnp.array(0),
+            n_fun_eval=jnp.array(1),
+            error=error,
+            best_error=error,
+            n_stalled=jnp.array(0),
+            # a non-finite start can't be searched from; flag it instead of iterating on NaN
+            failed=~jnp.isfinite(f),
+            converged_ftol=jnp.array(False),
+        ),
+    )
+    return LBFGSBState(
+        x=unravel(loop.x),
+        f=loop.f,
+        grad=unravel(loop.grad),
+        s_history=loop.memory.s,
+        y_history=loop.memory.y,
+        theta=loop.memory.theta,
+        n_updates=loop.memory.n_updates,
+        iteration=loop.iteration,
+        n_fun_eval=loop.n_fun_eval,
+        error=loop.error,
+        failed_linesearch=loop.failed,
+        converged_ftol=loop.converged_ftol,
+    )
