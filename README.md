@@ -222,6 +222,7 @@ What is measured, how, and where each curve stops: [bench/README.md](bench/READM
 ```bash
 uv sync
 uv run --no-sync pytest tests/functions -q       # ~15s, parity + API
+uv sync --group bench                            # adds scipy, the reference for the solver, and plotly
 uv run --no-sync pytest tests/optim -q           # ~2min, the solver against scipy
 uv run --no-sync python tools/fetch_sfu.py       # refresh tools/sfu/*.R from the SFU site
 ```

@@ -24,4 +24,4 @@ export XLA_PYTHON_CLIENT_PREALLOCATE=false
 # the function tests run on the CPU wherever they are. The pyproject default's xdist workers
 # share the one card, which a suite this small fits inside of, and that is what puts the
 # per-process XLA compiles -- most of the wall time here -- in parallel
-uv run --with "jax[cuda12]" --group dev pytest -q ${PYTEST_ARGS:--rf tests/optim}
+uv run --with "jax[cuda12]" --group dev --group bench pytest -q ${PYTEST_ARGS:--rf tests/optim}

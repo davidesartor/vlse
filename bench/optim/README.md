@@ -15,7 +15,7 @@ functions in both variants against the same scipy; nothing here is a correctness
 
 ```bash
 uv run python -m bench optim run --sweep batch --solver jax --dtype f32
-uv run python -m bench optim run --sweep dim --solver scipy --threads 1
+uv run --group bench python -m bench optim run --sweep dim --solver scipy --threads 1
 uv run --group bench python -m bench optim plot
 uv run python -m bench optim submit --dry-run
 ```
