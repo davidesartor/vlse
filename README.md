@@ -167,6 +167,10 @@ starts = jr.uniform(jr.key(0), (256, 20), minval=lo, maxval=hi)
 jax.jit(jax.vmap(lambda x0: minimise(f, x0, f.domain)))(starts)
 ```
 
+A `vmap` keeps every start running until the slowest one stops. `minimise_batch(f, starts, f.domain)`
+takes the same arguments, with a leading axis on `x0`, and drops finished starts as it goes: same
+results, faster for thousands of starts on a GPU, but slower to compile.
+
 `vlse.optim` is Apache-2.0, separately from the GPL-2.0 test functions, and importing it does not
 load them (see NOTICE), so the solver can be used from permissively or LGPL-licensed code.
 

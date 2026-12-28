@@ -14,6 +14,8 @@ MAX_STEP = 1e10  # scipy's `big` in lnsrlb, the step cap when nothing bounds the
 EXPANSION = 4.0  # scipy's xtrapu in dcsrch
 BURST = 3  # evaluations a search may take before the other lanes of a vmap move on
 NARROW = 0.1  # scipy's xtol in lnsrlb, the relative bracket width that ends a search
+SHRINK = 4  # a batch moves on to one this many times smaller once its live lanes fit
+SMALLEST = 256  # batches below this cost a GPU about the same, so they are not shrunk further
 NOISE = 10.0  # changes of f below NOISE * eps * (1 + |f|) are rounding, not information
 
 
@@ -393,26 +395,19 @@ def _judge(
     )
 
 
-def minimise(
-    fun: Callable[..., Scalar],
-    x0: PyTree,
-    bounds: Optional[tuple[PyTree, PyTree]] = None,
-    args: tuple = (),
-    tol: float | Float[Array, ""] = jnp.array(1e-5),
-    ftol: float | Float[Array, ""] = jnp.array(0.0),
-    max_iterations: int | Int[Array, ""] = jnp.array(100),
-    history_length: int = 10,
-    max_linesearch: int | Int[Array, ""] = jnp.array(20),
-    c1: float | Float[Array, ""] = jnp.array(1e-4),
-    c2: float | Float[Array, ""] = jnp.array(0.9),
-) -> LBFGSBState:
-    """Minimise `fun(x, *args)` over a box, stopping when the projected gradient is below tol.
+class _Solver(NamedTuple):
+    """The pieces of one solve, so that a single start and a batch can drive them differently."""
 
-    `args` is scipy's: a tuple of extras held fixed, differentiated through but not with respect to.
-    `x0` may be any pytree; the solve runs on the raveled vector and `x`/`grad` come back
-    in `x0`'s structure. `bounds` mirror that structure, leaves broadcastable.
-    `ftol` is scipy's: also stop once an iteration's relative decrease of f falls below it.
-    """
+    begin: Callable[[Float[Array, "p"]], _Loop]
+    running: Callable[[_Loop], Bool[Array, ""]]
+    advance: Callable[[_Loop], _Loop]
+    finish: Callable[[_Loop], LBFGSBState]
+
+
+def _solver(
+    fun, x0, bounds, args, tol, ftol, max_iterations, history_length, max_linesearch, c1, c2
+) -> _Solver:
+    """`x0` only gives the structure, shape and dtype of a start."""
     x0_flat, unravel = ravel_pytree(x0)
     dtype, bounded = x0_flat.dtype, bounds is not None
     if bounded:
@@ -507,38 +502,113 @@ def minimise(
     no_memory = _Memory(
         pairs, pairs, small, small, small, small, theta=jnp.ones((), dtype), n_updates=jnp.array(0)
     )
-    x = jnp.clip(x0_flat, lower, upper)
-    f, grad = value_and_grad(x)
-    error = projected_gradient_norm(x, grad, lower, upper)
-    # with an empty memory the first step is the projected gradient step, no model needed
-    direction = jnp.clip(x - grad, lower, upper) - x
-    loop = _Loop(
-        x,
-        f,
-        grad,
-        no_memory,
-        _begin_search(x, f, grad, lower, upper, direction, jnp.array(True), bounded),
-        iteration=jnp.array(0),
-        n_fun_eval=jnp.array(1),
-        error=error,
-        best_error=error,
-        n_stalled=jnp.array(0),
-        # a non-finite start can't be searched from; flag it instead of iterating on NaN
-        failed=~jnp.isfinite(f),
-        converged_ftol=jnp.array(False),
+
+    def begin(x0_flat: Float[Array, "p"]) -> _Loop:
+        x = jnp.clip(x0_flat, lower, upper)
+        f, grad = value_and_grad(x)
+        error = projected_gradient_norm(x, grad, lower, upper)
+        # with an empty memory the first step is the projected gradient step, no model needed
+        direction = jnp.clip(x - grad, lower, upper) - x
+        return _Loop(
+            x,
+            f,
+            grad,
+            no_memory,
+            _begin_search(x, f, grad, lower, upper, direction, jnp.array(True), bounded),
+            iteration=jnp.array(0),
+            n_fun_eval=jnp.array(1),
+            error=error,
+            best_error=error,
+            n_stalled=jnp.array(0),
+            # a non-finite start can't be searched from; flag it instead of iterating on NaN
+            failed=~jnp.isfinite(f),
+            converged_ftol=jnp.array(False),
+        )
+
+    def finish(loop: _Loop) -> LBFGSBState:
+        return LBFGSBState(
+            x=unravel(loop.x),
+            f=loop.f,
+            grad=unravel(loop.grad),
+            s_history=loop.memory.s,
+            y_history=loop.memory.y,
+            theta=loop.memory.theta,
+            n_updates=loop.memory.n_updates,
+            iteration=loop.iteration,
+            n_fun_eval=loop.n_fun_eval,
+            error=loop.error,
+            failed_linesearch=loop.failed,
+            converged_ftol=loop.converged_ftol,
+        )
+
+    return _Solver(begin, running, advance, finish)
+
+
+def minimise(
+    fun: Callable[..., Scalar],
+    x0: PyTree,
+    bounds: Optional[tuple[PyTree, PyTree]] = None,
+    args: tuple = (),
+    tol: float | Float[Array, ""] = jnp.array(1e-5),
+    ftol: float | Float[Array, ""] = jnp.array(0.0),
+    max_iterations: int | Int[Array, ""] = jnp.array(100),
+    history_length: int = 10,
+    max_linesearch: int | Int[Array, ""] = jnp.array(20),
+    c1: float | Float[Array, ""] = jnp.array(1e-4),
+    c2: float | Float[Array, ""] = jnp.array(0.9),
+) -> LBFGSBState:
+    """Minimise `fun(x, *args)` over a box, stopping when the projected gradient is below tol.
+
+    `args` is scipy's: a tuple of extras held fixed, differentiated through but not with respect to.
+    `x0` may be any pytree; the solve runs on the raveled vector and `x`/`grad` come back
+    in `x0`'s structure. `bounds` mirror that structure, leaves broadcastable.
+    `ftol` is scipy's: also stop once an iteration's relative decrease of f falls below it.
+    """
+    solver = _solver(
+        fun, x0, bounds, args, tol, ftol, max_iterations, history_length, max_linesearch, c1, c2
     )
-    loop = jax.lax.while_loop(running, advance, loop)
-    return LBFGSBState(
-        x=unravel(loop.x),
-        f=loop.f,
-        grad=unravel(loop.grad),
-        s_history=loop.memory.s,
-        y_history=loop.memory.y,
-        theta=loop.memory.theta,
-        n_updates=loop.memory.n_updates,
-        iteration=loop.iteration,
-        n_fun_eval=loop.n_fun_eval,
-        error=loop.error,
-        failed_linesearch=loop.failed,
-        converged_ftol=loop.converged_ftol,
-    )
+    loop = solver.begin(ravel_pytree(x0)[0])
+    return solver.finish(jax.lax.while_loop(solver.running, solver.advance, loop))
+
+
+def minimise_batch(
+    fun: Callable[..., Scalar],
+    x0: PyTree,
+    bounds: Optional[tuple[PyTree, PyTree]] = None,
+    args: tuple = (),
+    tol: float | Float[Array, ""] = jnp.array(1e-5),
+    ftol: float | Float[Array, ""] = jnp.array(0.0),
+    max_iterations: int | Int[Array, ""] = jnp.array(100),
+    history_length: int = 10,
+    max_linesearch: int | Int[Array, ""] = jnp.array(20),
+    c1: float | Float[Array, ""] = jnp.array(1e-4),
+    c2: float | Float[Array, ""] = jnp.array(0.9),
+) -> LBFGSBState:
+    """`vmap(minimise)` over the leading axis of `x0`, without waiting for the slowest start.
+
+    `bounds` and `args` are shared by all starts. The unfinished ones are gathered into smaller
+    and smaller batches, each compiled separately: slower to compile, still usable under `jit`.
+    """
+    solver = _solver(
+        fun, jax.tree.map(lambda leaf: leaf[0], x0), bounds, args,
+        tol, ftol, max_iterations, history_length, max_linesearch, c1, c2,
+    )  # fmt: skip
+    running = jax.vmap(solver.running)
+
+    def advance(loop: _Loop) -> _Loop:
+        return _select(solver.running(loop), solver.advance(loop), loop)
+
+    def solve(loops: _Loop, size: int) -> _Loop:
+        smaller = size // SHRINK if size // SHRINK >= SMALLEST else 0
+        loops = jax.lax.while_loop(
+            lambda loops: jnp.sum(running(loops)) > smaller, jax.vmap(advance), loops
+        )
+        if smaller == 0:
+            return loops
+        # the live lanes, topped up with finished ones, which stay as they are
+        _, lanes = jax.lax.top_k(running(loops).astype(jnp.int32), smaller)
+        solved = solve(jax.tree.map(lambda leaf: leaf[lanes], loops), smaller)
+        return jax.tree.map(lambda leaf, new: leaf.at[lanes].set(new), loops, solved)
+
+    starts = jax.vmap(lambda one: ravel_pytree(one)[0])(x0)
+    return jax.vmap(solver.finish)(solve(jax.vmap(solver.begin)(starts), starts.shape[0]))
