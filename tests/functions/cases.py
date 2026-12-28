@@ -1,10 +1,8 @@
 """(R function name, instance, dimension) cases for the R parity test."""
 
-import equinox as eqx
-
 import vlse
 
-CASES: list[tuple[str, eqx.Module, int]] = [
+CASES: list[tuple[str, vlse.functions.TestFunction, int]] = [
     ("ackley", vlse.Ackley(d=5), 5),
     ("bukin6", vlse.Bukin6(), 2),
     ("crossit", vlse.CrossInTray(), 2),

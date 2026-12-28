@@ -1,63 +1,62 @@
 """Functions with many local minima, per https://www.sfu.ca/~ssurjano/optimization.html."""
 
-from typing import ClassVar
+from dataclasses import dataclass
+from functools import partial
 from jaxtyping import Array, Float
+import jax
 import jax.numpy as jnp
-import equinox as eqx
-
-from vlse.functions.base import TestFunction
 
 
-class Ackley(TestFunction):
+@dataclass(frozen=True)
+class Ackley:
     """
     The Ackley function is characterized by a nearly flat outer region, and a large hole at the centre.
     See https://www.sfu.ca/~ssurjano/ackley.html for original implementation and more details.
     """
 
     d: int
-    a: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=20.0)
-    b: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=0.2)
-    c: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=2 * jnp.pi)
+    a: float = 20.0
+    b: float = 0.2
+    c: float = 2 * jnp.pi
+
+    ymin = 0.0
 
     @property
-    def domain(self) -> tuple[Float[Array, "d"], Float[Array, "d"]]:
+    def domain(self):
         lo = jnp.full(self.d, -32.768)
         hi = jnp.full(self.d, 32.768)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/ackleyr.html
         mean1 = jnp.mean(x**2, axis=-1)
         mean2 = jnp.mean(jnp.cos(self.c * x), axis=-1)
         term1 = -self.a * jnp.exp(-self.b * jnp.sqrt(mean1))
         term2 = -jnp.exp(mean2)
-        y = term1 + term2 + self.a + jnp.exp(1.0)
+        y = term1 + term2 + self.a + jnp.e
         return y
 
 
-class Bukin6(TestFunction):
+@dataclass(frozen=True)
+class Bukin6:
     """
     The sixth Bukin function has many local minima, all of which lie in a ridge.
     See https://www.sfu.ca/~ssurjano/bukin6.html for original implementation and more details.
     """
 
-    d: ClassVar[int] = 2
+    d = 2
+
+    ymin = 0.0
 
     @property
-    def domain(self) -> tuple[Float[Array, "2"], Float[Array, "2"]]:
+    def domain(self):
         lo = jnp.array([-15.0, -3.0])
         hi = jnp.array([-5.0, 3.0])
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/bukin6r.html
         x1, x2 = x[..., 0], x[..., 1]
         term1 = 100 * jnp.sqrt(jnp.abs(x2 - 0.01 * x1**2))
@@ -66,25 +65,25 @@ class Bukin6(TestFunction):
         return y
 
 
-class CrossInTray(TestFunction):
+@dataclass(frozen=True)
+class CrossInTray:
     """
     The Cross-in-Tray function has multiple global minima, in the characteristic "cross" pattern.
     See https://www.sfu.ca/~ssurjano/crossit.html for original implementation and more details.
     """
 
-    d: ClassVar[int] = 2
+    d = 2
+
+    ymin = -2.06261
 
     @property
-    def domain(self) -> tuple[Float[Array, "2"], Float[Array, "2"]]:
+    def domain(self):
         lo = jnp.full(self.d, -10.0)
         hi = jnp.full(self.d, 10.0)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(-2.06261)
-
-    def f(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/crossitr.html
         x1, x2 = x[..., 0], x[..., 1]
         fact1 = jnp.sin(x1) * jnp.sin(x2)
@@ -93,25 +92,25 @@ class CrossInTray(TestFunction):
         return y
 
 
-class DropWave(TestFunction):
+@dataclass(frozen=True)
+class DropWave:
     """
     The Drop-Wave function is multimodal and highly complex.
     See https://www.sfu.ca/~ssurjano/drop.html for original implementation and more details.
     """
 
-    d: ClassVar[int] = 2
+    d = 2
+
+    ymin = -1.0
 
     @property
-    def domain(self) -> tuple[Float[Array, "2"], Float[Array, "2"]]:
+    def domain(self):
         lo = jnp.full(self.d, -5.12)
         hi = jnp.full(self.d, 5.12)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(-1.0)
-
-    def f(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/dropr.html
         x1, x2 = x[..., 0], x[..., 1]
         frac1 = 1 + jnp.cos(12 * jnp.sqrt(x1**2 + x2**2))
@@ -120,25 +119,25 @@ class DropWave(TestFunction):
         return y
 
 
-class EggHolder(TestFunction):
+@dataclass(frozen=True)
+class EggHolder:
     """
     The Eggholder function is a difficult function to optimize, because of the large number of local minima.
     See https://www.sfu.ca/~ssurjano/egg.html for original implementation and more details.
     """
 
-    d: ClassVar[int] = 2
+    d = 2
+
+    ymin = -959.6407
 
     @property
-    def domain(self) -> tuple[Float[Array, "2"], Float[Array, "2"]]:
+    def domain(self):
         lo = jnp.full(self.d, -512.0)
         hi = jnp.full(self.d, 512.0)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(-959.6407)
-
-    def f(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/eggr.html
         x1, x2 = x[..., 0], x[..., 1]
         term1 = -(x2 + 47) * jnp.sin(jnp.sqrt(jnp.abs(x2 + x1 / 2 + 47)))
@@ -147,25 +146,25 @@ class EggHolder(TestFunction):
         return y
 
 
-class GramacyLee(TestFunction):
+@dataclass(frozen=True)
+class GramacyLee:
     """
     The Gramacy-Lee function is a 1D function with many local minima.
     See https://www.sfu.ca/~ssurjano/grlee12.html for original implementation and more details.
     """
 
-    d: ClassVar[int] = 1
+    d = 1
+
+    ymin = -0.869011135
 
     @property
-    def domain(self) -> tuple[Float[Array, "1"], Float[Array, "1"]]:
+    def domain(self):
         lo = jnp.full(self.d, 0.5)
         hi = jnp.full(self.d, 2.5)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(-0.869011135)
-
-    def f(self, x: Float[Array, "... 1"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... 1"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/grlee12r.html
         x = x[..., 0]
         term1 = jnp.sin(10 * jnp.pi * x) / (2 * x)
@@ -174,7 +173,8 @@ class GramacyLee(TestFunction):
         return y
 
 
-class Griewank(TestFunction):
+@dataclass(frozen=True)
+class Griewank:
     """
     The Griewank function has many widespread local minima, which are regularly distributed.
     See https://www.sfu.ca/~ssurjano/griewank.html for original implementation and more details.
@@ -182,17 +182,16 @@ class Griewank(TestFunction):
 
     d: int
 
+    ymin = 0.0
+
     @property
-    def domain(self) -> tuple[Float[Array, "d"], Float[Array, "d"]]:
+    def domain(self):
         lo = jnp.full(self.d, -600.0)
         hi = jnp.full(self.d, 600.0)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/griewankr.html
         ii = jnp.arange(1, x.shape[-1] + 1, dtype=x.dtype)
         sum_term = jnp.sum(x**2 / 4000, axis=-1)
@@ -201,25 +200,25 @@ class Griewank(TestFunction):
         return y
 
 
-class HolderTable(TestFunction):
+@dataclass(frozen=True)
+class HolderTable:
     """
     The Holder Table function has many local minima, with four global minima.
     See https://www.sfu.ca/~ssurjano/holder.html for original implementation and more details.
     """
 
-    d: ClassVar[int] = 2
+    d = 2
+
+    ymin = -19.2085
 
     @property
-    def domain(self) -> tuple[Float[Array, "2"], Float[Array, "2"]]:
+    def domain(self):
         lo = jnp.full(self.d, -10.0)
         hi = jnp.full(self.d, 10.0)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(-19.2085)
-
-    def f(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/holderr.html
         x1, x2 = x[..., 0], x[..., 1]
         fact1 = jnp.sin(x1) * jnp.cos(x2)
@@ -228,44 +227,46 @@ class HolderTable(TestFunction):
         return y
 
 
-class Langermann(TestFunction):
+@dataclass(frozen=True)
+class Langermann:
     """
     The Langermann function is multimodal, with many unevenly distributed local minima.
     See https://www.sfu.ca/~ssurjano/langer.html for original implementation and more details.
     """
 
-    c: Float[Array, "m"] = eqx.field(
-        converter=jnp.asarray, default=(1.0, 2.0, 5.0, 2.0, 3.0)
-    )
-    A: Float[Array, "m d"] = eqx.field(
-        converter=jnp.asarray,
-        default=((3.0, 5.0), (5.0, 2.0), (2.0, 1.0), (1.0, 4.0), (7.0, 9.0)),
+    c: tuple[float, ...] = (1.0, 2.0, 5.0, 2.0, 3.0)
+    A: tuple[tuple[float, ...], ...] = (
+        (3.0, 5.0),
+        (5.0, 2.0),
+        (2.0, 1.0),
+        (1.0, 4.0),
+        (7.0, 9.0),
     )
 
-    def __check_init__(self):
-        assert self.A.ndim == 2, "A must be a 2D array"
-        assert self.c.ndim == 1, "c must be a 1D array"
-        assert self.A.shape[0] == self.c.shape[0], (
-            "A and c must have the same number of rows"
-        )
+    ymin = -4.1558
 
     @property
-    def d(self) -> int:
-        return self.A.shape[-1]
-
-    @property
-    def domain(self) -> tuple[Float[Array, "d"], Float[Array, "d"]]:
+    def domain(self):
         lo = jnp.full(self.d, 0.0)
         hi = jnp.full(self.d, 10.0)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(-4.1558)
+    def __post_init__(self):
+        if jnp.asarray(self.A).ndim != 2:
+            raise ValueError("A must be a 2D array")
+        if jnp.asarray(self.c).ndim != 1:
+            raise ValueError("c must be a 1D array")
+        if len(self.A) != len(self.c):
+            raise ValueError("A and c must have the same number of rows")
 
-    def f(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @property
+    def d(self) -> int:
+        return len(self.A[0])
+
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/langerr.html
-        A, c = self.A.astype(x.dtype), self.c.astype(x.dtype)
+        A, c = jnp.asarray(self.A, x.dtype), jnp.asarray(self.c, x.dtype)
         inner = jnp.sum((x[..., None] - A.T) ** 2, axis=-2)
         term1 = jnp.exp(-inner / jnp.pi)
         term2 = jnp.cos(jnp.pi * inner)
@@ -273,7 +274,8 @@ class Langermann(TestFunction):
         return y
 
 
-class Levy(TestFunction):
+@dataclass(frozen=True)
+class Levy:
     """
     The Levy function has many local minima, with a regular distribution.
     See https://www.sfu.ca/~ssurjano/levy.html for original implementation and more details.
@@ -281,17 +283,16 @@ class Levy(TestFunction):
 
     d: int
 
+    ymin = 0.0
+
     @property
-    def domain(self) -> tuple[Float[Array, "d"], Float[Array, "d"]]:
+    def domain(self):
         lo = jnp.full(self.d, -10.0)
         hi = jnp.full(self.d, 10.0)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/levyr.html
         w = 1 + (x - 1) / 4
         w1, wi, wd = w[..., 0], w[..., :-1], w[..., -1]
@@ -302,25 +303,25 @@ class Levy(TestFunction):
         return y
 
 
-class Levy13(TestFunction):
+@dataclass(frozen=True)
+class Levy13:
     """
     The Levy N.13 function is a 2D function with many local minima.
     See https://www.sfu.ca/~ssurjano/levy13.html for original implementation and more details.
     """
 
-    d: ClassVar[int] = 2
+    d = 2
+
+    ymin = 0.0
 
     @property
-    def domain(self) -> tuple[Float[Array, "2"], Float[Array, "2"]]:
+    def domain(self):
         lo = jnp.full(self.d, -10.0)
         hi = jnp.full(self.d, 10.0)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/levy13r.html
         x1, x2 = x[..., 0], x[..., 1]
         term1 = jnp.sin(3 * jnp.pi * x1) ** 2
@@ -330,7 +331,8 @@ class Levy13(TestFunction):
         return y
 
 
-class Rastrigin(TestFunction):
+@dataclass(frozen=True)
+class Rastrigin:
     """
     The Rastrigin function has several local minima. It is highly multimodal, but locations of the minima are regularly distributed.
     See https://www.sfu.ca/~ssurjano/rastr.html for original implementation and more details.
@@ -338,42 +340,41 @@ class Rastrigin(TestFunction):
 
     d: int
 
+    ymin = 0.0
+
     @property
-    def domain(self) -> tuple[Float[Array, "d"], Float[Array, "d"]]:
+    def domain(self):
         lo = jnp.full(self.d, -5.12)
         hi = jnp.full(self.d, 5.12)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/rastrr.html
         terms = x**2 - 10 * jnp.cos(2 * jnp.pi * x)
         y = 10 * x.shape[-1] + jnp.sum(terms, axis=-1)
         return y
 
 
-class Schaffer2(TestFunction):
+@dataclass(frozen=True)
+class Schaffer2:
     """
     The Schaffer N.2 function is a 2D function with many local minima.
     See https://www.sfu.ca/~ssurjano/schaffer2.html for original implementation and more details.
     """
 
-    d: ClassVar[int] = 2
+    d = 2
+
+    ymin = 0.0
 
     @property
-    def domain(self) -> tuple[Float[Array, "2"], Float[Array, "2"]]:
+    def domain(self):
         lo = jnp.full(self.d, -100.0)
         hi = jnp.full(self.d, 100.0)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/schaffer2r.html
         x1, x2 = x[..., 0], x[..., 1]
         fact1 = jnp.sin(x1**2 - x2**2) ** 2 - 0.5
@@ -382,25 +383,25 @@ class Schaffer2(TestFunction):
         return y
 
 
-class Schaffer4(TestFunction):
+@dataclass(frozen=True)
+class Schaffer4:
     """
     The Schaffer N.4 function is a 2D function with many local minima.
     See https://www.sfu.ca/~ssurjano/schaffer4.html for original implementation and more details.
     """
 
-    d: ClassVar[int] = 2
+    d = 2
+
+    ymin = 0.29257873
 
     @property
-    def domain(self) -> tuple[Float[Array, "2"], Float[Array, "2"]]:
+    def domain(self):
         lo = jnp.full(self.d, -100.0)
         hi = jnp.full(self.d, 100.0)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.29257873)
-
-    def f(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/schaffer4r.html
         x1, x2 = x[..., 0], x[..., 1]
         fact1 = jnp.cos(jnp.sin(jnp.abs(x1**2 - x2**2))) ** 2 - 0.5
@@ -409,7 +410,8 @@ class Schaffer4(TestFunction):
         return y
 
 
-class Schwefel(TestFunction):
+@dataclass(frozen=True)
+class Schwefel:
     """
     The Schwefel function is complex, with many local minima.
     See https://www.sfu.ca/~ssurjano/schwef.html for original implementation and more details.
@@ -417,42 +419,41 @@ class Schwefel(TestFunction):
 
     d: int
 
+    ymin = 0.0
+
     @property
-    def domain(self) -> tuple[Float[Array, "d"], Float[Array, "d"]]:
+    def domain(self):
         lo = jnp.full(self.d, -500.0)
         hi = jnp.full(self.d, 500.0)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/schwefr.html
         terms = x * jnp.sin(jnp.sqrt(jnp.abs(x)))
         y = 418.9829 * x.shape[-1] - jnp.sum(terms, axis=-1)
         return y
 
 
-class Shubert(TestFunction):
+@dataclass(frozen=True)
+class Shubert:
     """
     The Shubert function has several local minima and many global minima.
     See https://www.sfu.ca/~ssurjano/shubert.html for original implementation and more details.
     """
 
-    d: ClassVar[int] = 2
+    d = 2
+
+    ymin = -186.7309
 
     @property
-    def domain(self) -> tuple[Float[Array, "2"], Float[Array, "2"]]:
+    def domain(self):
         lo = jnp.full(self.d, -5.12)
         hi = jnp.full(self.d, 5.12)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(-186.7309)
-
-    def f(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/shubertr.html
         x1, x2 = x[..., 0], x[..., 1]
         ii = jnp.arange(1, 6)

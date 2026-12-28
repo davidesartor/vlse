@@ -1,81 +1,76 @@
 """Bowl-shaped functions, per https://www.sfu.ca/~ssurjano/optimization.html."""
 
-from typing import ClassVar, Literal
+from dataclasses import dataclass
+from functools import partial
+from typing import Literal
 from jaxtyping import Array, Float
+import jax
 import jax.numpy as jnp
-import equinox as eqx
-
-from vlse.functions.base import TestFunction
 
 
-class Bohachevsky(TestFunction):
+@dataclass(frozen=True)
+class Bohachevsky:
     """
     The three Bohachevsky functions all have the same similar bowl shape.
     See https://www.sfu.ca/~ssurjano/boha.html for original implementation and more details.
     """
 
-    d: ClassVar[int] = 2
+    d = 2
     variant: Literal[1, 2, 3]
 
-    def __check_init__(self):
-        assert self.variant in (1, 2, 3), "Bohachevsky has three variants, 1 to 3"
+    ymin = 0.0
 
     @property
-    def domain(self) -> tuple[Float[Array, "2"], Float[Array, "2"]]:
+    def domain(self):
         lo = jnp.full(self.d, -100.0)
         hi = jnp.full(self.d, 100.0)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
+    def __post_init__(self):
+        if self.variant not in (1, 2, 3):
+            raise ValueError("Bohachevsky has three variants, 1 to 3")
 
-    def f(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+        x1, x2 = x[..., 0], x[..., 1]
+        term1 = x1**2
+        term2 = 2 * x2**2
         if self.variant == 1:
             # port of R implementation from https://www.sfu.ca/~ssurjano/Code/boha1r.html
-            x1, x2 = x[..., 0], x[..., 1]
-            term1 = x1**2
-            term2 = 2 * x2**2
             term3 = -0.3 * jnp.cos(3 * jnp.pi * x1)
             term4 = -0.4 * jnp.cos(4 * jnp.pi * x2)
             y = term1 + term2 + term3 + term4 + 0.7
         elif self.variant == 2:
             # port of R implementation from https://www.sfu.ca/~ssurjano/Code/boha2r.html
-            x1, x2 = x[..., 0], x[..., 1]
-            term1 = x1**2
-            term2 = 2 * x2**2
             term3 = -0.3 * jnp.cos(3 * jnp.pi * x1) * jnp.cos(4 * jnp.pi * x2)
             y = term1 + term2 + term3 + 0.3
         else:
             # port of R implementation from https://www.sfu.ca/~ssurjano/Code/boha3r.html
-            x1, x2 = x[..., 0], x[..., 1]
-            term1 = x1**2
-            term2 = 2 * x2**2
             term3 = -0.3 * jnp.cos(3 * jnp.pi * x1 + 4 * jnp.pi * x2)
             y = term1 + term2 + term3 + 0.3
         return y
 
 
-class Perm0(TestFunction):
+@dataclass(frozen=True)
+class Perm0:
     """
     The Perm 0 function has a single global minimum.
     See https://www.sfu.ca/~ssurjano/perm0db.html for original implementation and more details.
     """
 
     d: int
-    beta: Float[Array, ""] = eqx.field(converter=jnp.asarray, default=10.0)
+    beta: float = 10.0
+
+    ymin = 0.0
 
     @property
-    def domain(self) -> tuple[Float[Array, "d"], Float[Array, "d"]]:
+    def domain(self):
         lo = jnp.full(self.d, -float(self.d))
         hi = jnp.full(self.d, float(self.d))
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/perm0dbr.html
         ii = jnp.arange(1, x.shape[-1] + 1, dtype=x.dtype)
         xi = x[..., None, :] ** ii[..., None]
@@ -84,7 +79,8 @@ class Perm0(TestFunction):
         return y
 
 
-class RotatedHyperEllipsoid(TestFunction):
+@dataclass(frozen=True)
+class RotatedHyperEllipsoid:
     """
     The Rotated Hyper-Ellipsoid function is continuous, convex and unimodal.
     It is an extension of the Axis Parallel Hyper-Ellipsoid function, also referred to as the Sum Squares function.
@@ -93,24 +89,24 @@ class RotatedHyperEllipsoid(TestFunction):
 
     d: int
 
+    ymin = 0.0
+
     @property
-    def domain(self) -> tuple[Float[Array, "d"], Float[Array, "d"]]:
+    def domain(self):
         lo = jnp.full(self.d, -65.536)
         hi = jnp.full(self.d, 65.536)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/rothypr.html
         inner = jnp.cumsum(x**2, axis=-1)
         y = jnp.sum(inner, axis=-1)
         return y
 
 
-class Sphere(TestFunction):
+@dataclass(frozen=True)
+class Sphere:
     """
     The Sphere function has d local minima except for the global one. It is continuous, convex and unimodal.
     `rescaled=True` is the form of Picheny et al. (2012), on [0, 1]^d, standardized by the mean and
@@ -122,15 +118,14 @@ class Sphere(TestFunction):
     rescaled: bool = False
 
     @property
-    def domain(self) -> tuple[Float[Array, "d"], Float[Array, "d"]]:
+    def domain(self):
         lo = jnp.full(self.d, 0.0 if self.rescaled else -5.12)
         hi = jnp.full(self.d, 1.0 if self.rescaled else 5.12)
         return lo, hi
 
     @property
-    def ymin(self) -> Float[Array, ""]:
-        ymin = -self.mean / self.sd if self.rescaled else 0.0
-        return jnp.asarray(ymin)
+    def ymin(self) -> float:
+        return -self.mean / self.sd if self.rescaled else 0.0
 
     @property
     def mean(self) -> float:
@@ -144,7 +139,8 @@ class Sphere(TestFunction):
         squared_weight_sum = (4 ** (self.d + 1) - 4) / 3
         return 899 * (squared_weight_sum / 5460) ** 0.5
 
-    def f(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
         if self.rescaled:
             # port of R implementation from https://www.sfu.ca/~ssurjano/Code/spherefmodr.html
             ii = jnp.arange(1, x.shape[-1] + 1, dtype=x.dtype)
@@ -155,7 +151,8 @@ class Sphere(TestFunction):
         return y
 
 
-class SumPowers(TestFunction):
+@dataclass(frozen=True)
+class SumPowers:
     """
     The Sum of Different Powers function is unimodal.
     See https://www.sfu.ca/~ssurjano/sumpow.html for original implementation and more details.
@@ -163,24 +160,24 @@ class SumPowers(TestFunction):
 
     d: int
 
+    ymin = 0.0
+
     @property
-    def domain(self) -> tuple[Float[Array, "d"], Float[Array, "d"]]:
+    def domain(self):
         lo = jnp.full(self.d, -1.0)
         hi = jnp.full(self.d, 1.0)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/sumpowr.html
         ii = jnp.arange(1, x.shape[-1] + 1)
         y = jnp.sum(jnp.abs(x) ** (ii + 1), axis=-1)
         return y
 
 
-class SumSquares(TestFunction):
+@dataclass(frozen=True)
+class SumSquares:
     """
     The Sum Squares function, also referred to as the Axis Parallel Hyper-Ellipsoid function, has no local minimum except the global one.
     It is continuous, convex and unimodal.
@@ -189,24 +186,24 @@ class SumSquares(TestFunction):
 
     d: int
 
+    ymin = 0.0
+
     @property
-    def domain(self) -> tuple[Float[Array, "d"], Float[Array, "d"]]:
+    def domain(self):
         lo = jnp.full(self.d, -5.12)
         hi = jnp.full(self.d, 5.12)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/sumsqur.html
         ii = jnp.arange(1, x.shape[-1] + 1)
         y = jnp.sum(ii * x**2, axis=-1)
         return y
 
 
-class Trid(TestFunction):
+@dataclass(frozen=True)
+class Trid:
     """
     The Trid function has no local minimum except the global one.
     See https://www.sfu.ca/~ssurjano/trid.html for original implementation and more details.
@@ -215,17 +212,17 @@ class Trid(TestFunction):
     d: int
 
     @property
-    def domain(self) -> tuple[Float[Array, "d"], Float[Array, "d"]]:
+    def domain(self):
         lo = jnp.full(self.d, -float(self.d**2))
         hi = jnp.full(self.d, float(self.d**2))
         return lo, hi
 
     @property
-    def ymin(self) -> Float[Array, ""]:
-        ymin = -self.d * (self.d + 4) * (self.d - 1) / 6
-        return jnp.asarray(ymin)
+    def ymin(self) -> float:
+        return -self.d * (self.d + 4) * (self.d - 1) / 6
 
-    def f(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/tridr.html
         sum1 = jnp.sum((x - 1) ** 2, axis=-1)
         sum2 = jnp.sum(x[..., 1:] * x[..., :-1], axis=-1)

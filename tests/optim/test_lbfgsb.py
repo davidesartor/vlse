@@ -3,7 +3,6 @@ Each case is one function in one variant, solved in every (program, device) mode
 measured against scipy.
 """
 
-import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -155,15 +154,8 @@ def test_the_case_in_every_mode(case):
 
 
 def test_the_battery_covers_every_vlse_function():
-    shipped = {
-        cls.__name__
-        for cls in (getattr(vlse, name) for name in vlse.__all__)  # the root is lazy
-        if isinstance(cls, type)
-        and issubclass(cls, eqx.Module)
-        and cls is not eqx.Module
-    }
     covered = {cls.__name__ for cls in CLASSES_UNDER_TEST}
-    assert shipped == covered
+    assert covered == set(vlse._FUNCTIONS)
 
 
 def test_bounds_none_is_the_unbounded_problem():

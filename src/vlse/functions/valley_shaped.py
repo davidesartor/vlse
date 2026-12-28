@@ -1,31 +1,31 @@
 """Valley-shaped functions, per https://www.sfu.ca/~ssurjano/optimization.html."""
 
-from typing import ClassVar
+from dataclasses import dataclass
+from functools import partial
 from jaxtyping import Array, Float
+import jax
 import jax.numpy as jnp
 
-from vlse.functions.base import TestFunction
 
-
-class Camel3(TestFunction):
+@dataclass(frozen=True)
+class Camel3:
     """
     The Three-Hump Camel function has three local minima.
     See https://www.sfu.ca/~ssurjano/camel3.html for original implementation and more details.
     """
 
-    d: ClassVar[int] = 2
+    d = 2
+
+    ymin = 0.0
 
     @property
-    def domain(self) -> tuple[Float[Array, "2"], Float[Array, "2"]]:
+    def domain(self):
         lo = jnp.full(self.d, -5.0)
         hi = jnp.full(self.d, 5.0)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/camel3r.html
         x1, x2 = x[..., 0], x[..., 1]
         term1 = 2 * x1**2
@@ -37,25 +37,25 @@ class Camel3(TestFunction):
         return y
 
 
-class Camel6(TestFunction):
+@dataclass(frozen=True)
+class Camel6:
     """
     The Six-Hump Camel function has six local minima, two of which are global.
     See https://www.sfu.ca/~ssurjano/camel6.html for original implementation and more details.
     """
 
-    d: ClassVar[int] = 2
+    d = 2
+
+    ymin = -1.0316285
 
     @property
-    def domain(self) -> tuple[Float[Array, "2"], Float[Array, "2"]]:
+    def domain(self):
         lo = jnp.array([-3.0, -2.0])
         hi = jnp.array([3.0, 2.0])
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(-1.0316285)
-
-    def f(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/camel6r.html
         x1, x2 = x[..., 0], x[..., 1]
         term1 = (4 - 2.1 * x1**2 + x1**4 / 3) * x1**2
@@ -65,7 +65,8 @@ class Camel6(TestFunction):
         return y
 
 
-class DixonPrice(TestFunction):
+@dataclass(frozen=True)
+class DixonPrice:
     """
     The Dixon-Price function is continuous and unimodal.
     See https://www.sfu.ca/~ssurjano/dixonpr.html for original implementation and more details.
@@ -73,17 +74,16 @@ class DixonPrice(TestFunction):
 
     d: int
 
+    ymin = 0.0
+
     @property
-    def domain(self) -> tuple[Float[Array, "d"], Float[Array, "d"]]:
+    def domain(self):
         lo = jnp.full(self.d, -10.0)
         hi = jnp.full(self.d, 10.0)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/dixonprr.html
         ii = jnp.arange(2, x.shape[-1] + 1)
         term1 = (x[..., 0] - 1) ** 2
@@ -92,7 +92,8 @@ class DixonPrice(TestFunction):
         return y
 
 
-class Rosenbrock(TestFunction):
+@dataclass(frozen=True)
+class Rosenbrock:
     """
     The Rosenbrock function, also referred to as the Valley or Banana function, has a narrow, curved valley containing the global minimum.
     `rescaled=True` is the 4D form of Picheny et al. (2012), on [0, 1]^4.
@@ -102,34 +103,31 @@ class Rosenbrock(TestFunction):
     d: int
     rescaled: bool = False
 
-    def __check_init__(self):
-        assert (
-            not self.rescaled or self.d == 4
-        ), "the rescaled Rosenbrock is only defined for d=4"
+    def __post_init__(self):
+        if self.rescaled and self.d != 4:
+            raise ValueError("the rescaled Rosenbrock is only defined for d=4")
 
     @property
-    def domain(self) -> tuple[Float[Array, "d"], Float[Array, "d"]]:
+    def domain(self):
         lo = jnp.full(self.d, 0.0 if self.rescaled else -5.0)
         hi = jnp.full(self.d, 1.0 if self.rescaled else 10.0)
         return lo, hi
 
     @property
-    def ymin(self) -> Float[Array, ""]:
-        ymin = -3.827e5 / 3.755e5 if self.rescaled else 0.0
-        return jnp.asarray(ymin)
+    def ymin(self) -> float:
+        return -3.827e5 / 3.755e5 if self.rescaled else 0.0
 
-    def f(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+        # port of R implementations from https://www.sfu.ca/~ssurjano/Code/rosenr.html
+        # and, rescaled, https://www.sfu.ca/~ssurjano/Code/rosenscr.html
         if self.rescaled:
-            # port of R implementation from https://www.sfu.ca/~ssurjano/Code/rosenscr.html
             x = 15 * x - 5
-            term1 = 100 * (x[..., 1:] - x[..., :-1] ** 2) ** 2
-            term2 = (x[..., :-1] - 1) ** 2
-            y = (jnp.sum(term1 + term2, axis=-1) - 3.827e5) / 3.755e5
-        else:
-            # port of R implementation from https://www.sfu.ca/~ssurjano/Code/rosenr.html
-            term1 = 100 * (x[..., 1:] - x[..., :-1] ** 2) ** 2
-            term2 = (x[..., :-1] - 1) ** 2
-            y = jnp.sum(term1 + term2, axis=-1)
+        term1 = 100 * (x[..., 1:] - x[..., :-1] ** 2) ** 2
+        term2 = (x[..., :-1] - 1) ** 2
+        y = jnp.sum(term1 + term2, axis=-1)
+        if self.rescaled:
+            y = (y - 3.827e5) / 3.755e5
         return y
 
 

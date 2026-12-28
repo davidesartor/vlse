@@ -3,9 +3,9 @@
 import hashlib
 import os
 import pathlib
+from functools import partial
 from typing import Callable
 
-import equinox as eqx
 import jax
 import jax.numpy as jnp
 import numpy as np
@@ -18,13 +18,13 @@ TOL = 1e-9
 MAX_ITERATIONS = 1000
 N_STARTS = 64
 
-# one instance per vlse function, built either published or normalized
-BATTERY: dict[str, Callable[..., eqx.Module]] = {
-    "Ackley": lambda **kw: vlse.Ackley(d=5, **kw),
+# one instance per vlse function
+BATTERY: dict[str, Callable[..., vlse.functions.TestFunction]] = {
+    "Ackley": lambda: vlse.Ackley(d=5),
     "Beale": vlse.Beale,
-    "Bohachevsky1": lambda **kw: vlse.Bohachevsky(variant=1, **kw),
-    "Bohachevsky2": lambda **kw: vlse.Bohachevsky(variant=2, **kw),
-    "Bohachevsky3": lambda **kw: vlse.Bohachevsky(variant=3, **kw),
+    "Bohachevsky1": lambda: vlse.Bohachevsky(variant=1),
+    "Bohachevsky2": lambda: vlse.Bohachevsky(variant=2),
+    "Bohachevsky3": lambda: vlse.Bohachevsky(variant=3),
     "Booth": vlse.Booth,
     "Branin": vlse.Branin,
     "Bukin6": vlse.Bukin6,
@@ -33,7 +33,7 @@ BATTERY: dict[str, Callable[..., eqx.Module]] = {
     "Colville": vlse.Colville,
     "CrossInTray": vlse.CrossInTray,
     "DeJong5": vlse.DeJong5,
-    "DixonPrice": lambda **kw: vlse.DixonPrice(d=5, **kw),
+    "DixonPrice": lambda: vlse.DixonPrice(d=5),
     "DropWave": vlse.DropWave,
     "Easom": vlse.Easom,
     "EggHolder": vlse.EggHolder,
@@ -41,35 +41,35 @@ BATTERY: dict[str, Callable[..., eqx.Module]] = {
     "ForresterLowFidelity": vlse.ForresterLowFidelity,
     "GoldsteinPrice": vlse.GoldsteinPrice,
     "GramacyLee": vlse.GramacyLee,
-    "Griewank": lambda **kw: vlse.Griewank(d=4, **kw),
+    "Griewank": lambda: vlse.Griewank(d=4),
     "Hartmann3": vlse.Hartmann3,
     "Hartmann4": vlse.Hartmann4,
     "Hartmann6": vlse.Hartmann6,
     "HolderTable": vlse.HolderTable,
     "Langermann": vlse.Langermann,
-    "Levy": lambda **kw: vlse.Levy(d=6, **kw),
+    "Levy": lambda: vlse.Levy(d=6),
     "Levy13": vlse.Levy13,
     "Matyas": vlse.Matyas,
     "McCormick": vlse.McCormick,
-    "Michalewicz": lambda **kw: vlse.Michalewicz(d=5, **kw),
-    "Perm": lambda **kw: vlse.Perm(d=4, **kw),
-    "Perm0": lambda **kw: vlse.Perm0(d=4, **kw),
-    "Powell": lambda **kw: vlse.Powell(d=8, **kw),
-    "PowerSum": lambda **kw: vlse.PowerSum(d=4, **kw),
-    "Rastrigin": lambda **kw: vlse.Rastrigin(d=4, **kw),
-    "Rosenbrock": lambda **kw: vlse.Rosenbrock(d=6, **kw),
-    "RotatedHyperEllipsoid": lambda **kw: vlse.RotatedHyperEllipsoid(d=5, **kw),
+    "Michalewicz": lambda: vlse.Michalewicz(d=5),
+    "Perm": lambda: vlse.Perm(d=4),
+    "Perm0": lambda: vlse.Perm0(d=4),
+    "Powell": lambda: vlse.Powell(d=8),
+    "PowerSum": lambda: vlse.PowerSum(d=4),
+    "Rastrigin": lambda: vlse.Rastrigin(d=4),
+    "Rosenbrock": lambda: vlse.Rosenbrock(d=6),
+    "RotatedHyperEllipsoid": lambda: vlse.RotatedHyperEllipsoid(d=5),
     "Schaffer2": vlse.Schaffer2,
     "Schaffer4": vlse.Schaffer4,
-    "Schwefel": lambda **kw: vlse.Schwefel(d=3, **kw),
+    "Schwefel": lambda: vlse.Schwefel(d=3),
     "Shekel": vlse.Shekel,
     "Shubert": vlse.Shubert,
-    "Sphere": lambda **kw: vlse.Sphere(d=8, **kw),
-    "StyblinskiTang": lambda **kw: vlse.StyblinskiTang(d=5, **kw),
-    "SumPowers": lambda **kw: vlse.SumPowers(d=4, **kw),
-    "SumSquares": lambda **kw: vlse.SumSquares(d=6, **kw),
-    "Trid": lambda **kw: vlse.Trid(d=6, **kw),
-    "Zakharov": lambda **kw: vlse.Zakharov(d=5, **kw),
+    "Sphere": lambda: vlse.Sphere(d=8),
+    "StyblinskiTang": lambda: vlse.StyblinskiTang(d=5),
+    "SumPowers": lambda: vlse.SumPowers(d=4),
+    "SumSquares": lambda: vlse.SumSquares(d=6),
+    "Trid": lambda: vlse.Trid(d=6),
+    "Zakharov": lambda: vlse.Zakharov(d=5),
 }
 
 VARIANTS = {"published": False, "normalized": True}
@@ -77,11 +77,10 @@ VARIANTS = {"published": False, "normalized": True}
 
 def objective_of(name: str, normalized: bool) -> tuple[Callable, tuple, int]:
     """The objective, its box and its dimension; a normalized instance takes the unit cube."""
-    f = BATTERY[name](normalized=normalized)
-    box = (0.0, 1.0) if normalized else f.domain
-    lower, upper = (
-        jnp.broadcast_to(jnp.asarray(bound, dtype=jnp.float64), (f.d,)) for bound in box
-    )
+    f = BATTERY[name]()
+    if normalized:
+        f = vlse.normalized(f)
+    lower, upper = (jnp.asarray(bound, dtype=jnp.float64) for bound in f.domain)
     return f, (lower, upper), f.d
 
 
@@ -92,7 +91,7 @@ def starts_in(bounds: tuple, n: int, seed: int) -> Float[Array, "n d"]:
     return jnp.asarray(rng.uniform(lower, upper, size=(n, lower.size)))
 
 
-@eqx.filter_jit
+@partial(jax.jit, static_argnums=0)
 def value_and_grad(
     fun: Callable, x: Float[Array, "d"], *args
 ) -> tuple[Float[Array, ""], Float[Array, "d"]]:

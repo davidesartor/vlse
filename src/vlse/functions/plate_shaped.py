@@ -1,31 +1,31 @@
 """Plate-shaped functions, per https://www.sfu.ca/~ssurjano/optimization.html."""
 
-from typing import ClassVar
+from dataclasses import dataclass
+from functools import partial
 from jaxtyping import Array, Float
+import jax
 import jax.numpy as jnp
 
-from vlse.functions.base import TestFunction
 
-
-class Booth(TestFunction):
+@dataclass(frozen=True)
+class Booth:
     """
     The Booth function has a single global minimum, and is relatively flat around it.
     See https://www.sfu.ca/~ssurjano/booth.html for original implementation and more details.
     """
 
-    d: ClassVar[int] = 2
+    d = 2
+
+    ymin = 0.0
 
     @property
-    def domain(self) -> tuple[Float[Array, "2"], Float[Array, "2"]]:
+    def domain(self):
         lo = jnp.full(self.d, -10.0)
         hi = jnp.full(self.d, 10.0)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/boothr.html
         x1, x2 = x[..., 0], x[..., 1]
         term1 = (x1 + 2 * x2 - 7) ** 2
@@ -34,25 +34,25 @@ class Booth(TestFunction):
         return y
 
 
-class Matyas(TestFunction):
+@dataclass(frozen=True)
+class Matyas:
     """
     The Matyas function has a single global minimum, and is relatively flat around it.
     See https://www.sfu.ca/~ssurjano/matya.html for original implementation and more details.
     """
 
-    d: ClassVar[int] = 2
+    d = 2
+
+    ymin = 0.0
 
     @property
-    def domain(self) -> tuple[Float[Array, "2"], Float[Array, "2"]]:
+    def domain(self):
         lo = jnp.full(self.d, -10.0)
         hi = jnp.full(self.d, 10.0)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/matyar.html
         x1, x2 = x[..., 0], x[..., 1]
         term1 = 0.26 * (x1**2 + x2**2)
@@ -61,25 +61,25 @@ class Matyas(TestFunction):
         return y
 
 
-class McCormick(TestFunction):
+@dataclass(frozen=True)
+class McCormick:
     """
     The McCormick function has a single global minimum, and is relatively flat around it.
     See https://www.sfu.ca/~ssurjano/mccorm.html for original implementation and more details.
     """
 
-    d: ClassVar[int] = 2
+    d = 2
+
+    ymin = -1.9133
 
     @property
-    def domain(self) -> tuple[Float[Array, "2"], Float[Array, "2"]]:
+    def domain(self):
         lo = jnp.array([-1.5, -3.0])
         hi = jnp.array([4.0, 4.0])
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(-1.9133)
-
-    def f(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/mccormr.html
         x1, x2 = x[..., 0], x[..., 1]
         term1 = jnp.sin(x1 + x2)
@@ -90,7 +90,8 @@ class McCormick(TestFunction):
         return y
 
 
-class PowerSum(TestFunction):
+@dataclass(frozen=True)
+class PowerSum:
     """
     The Power Sum function. The recommended value of the b-vector, for d = 4, is: b = (8, 18, 44, 114).
     See https://www.sfu.ca/~ssurjano/powersum.html for original implementation and more details.
@@ -98,17 +99,16 @@ class PowerSum(TestFunction):
 
     d: int
 
+    ymin = 0.0
+
     @property
-    def domain(self) -> tuple[Float[Array, "d"], Float[Array, "d"]]:
+    def domain(self):
         lo = jnp.full(self.d, 0.0)
         hi = jnp.full(self.d, float(self.d))
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
         # this b ensures x* = (1, 2, ..., d) and f(x*) = 0.0
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/powersumr.html
         ii = jnp.arange(1, x.shape[-1] + 1)
@@ -118,7 +118,8 @@ class PowerSum(TestFunction):
         return y
 
 
-class Zakharov(TestFunction):
+@dataclass(frozen=True)
+class Zakharov:
     """
     The Zakharov function has no local minima except the global one.
     See https://www.sfu.ca/~ssurjano/zakharov.html for original implementation and more details.
@@ -126,19 +127,18 @@ class Zakharov(TestFunction):
 
     d: int
 
+    ymin = 0.0
+
     @property
-    def domain(self) -> tuple[Float[Array, "d"], Float[Array, "d"]]:
+    def domain(self):
         lo = jnp.full(self.d, -5.0)
         hi = jnp.full(self.d, 10.0)
         return lo, hi
 
-    @property
-    def ymin(self) -> Float[Array, ""]:
-        return jnp.asarray(0.0)
-
-    def f(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
+    @partial(jax.jit, static_argnums=0)
+    def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
         # port of R implementation from https://www.sfu.ca/~ssurjano/Code/zakharovr.html
-        ii = jnp.arange(1, x.shape[-1] + 1)
+        ii = jnp.arange(1, x.shape[-1] + 1, dtype=x.dtype)
         sum1 = jnp.sum(x**2, axis=-1)
         sum2 = jnp.sum(0.5 * ii * x, axis=-1)
         y = sum1 + sum2**2 + sum2**4

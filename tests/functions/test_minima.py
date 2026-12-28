@@ -1,7 +1,5 @@
 """`ymin` must be the global minimum: attained at the published minimizer, and never undercut."""
 
-import dataclasses
-
 import jax.numpy as jnp
 import jax.random as jr
 import pytest
@@ -65,13 +63,13 @@ def test_ymin_is_attained_at_the_published_minimizer(f, argmin, ymin):
 def test_normalized_form_is_zero_at_the_published_minimizer(f, argmin, ymin):
     lo, hi = jnp.asarray(f.domain)
     u = (jnp.ravel(jnp.asarray(argmin)) - lo) / (hi - lo)
-    g = dataclasses.replace(f, normalized=True)
+    g = vlse.normalized(f)
     # the published minimizers are rounded, so this is only as tight as their last digit
     assert float(g(u)) == pytest.approx(0.0, abs=1e-3)
 
 
 @pytest.mark.parametrize("cls", CLASSES, ids=IDS)
 def test_random_search_never_undercuts_ymin(cls):
-    f = instantiate(cls, normalized=True)
+    f = vlse.normalized(instantiate(cls))
     u = jr.uniform(jr.key(0), (20_000, f.d))
     assert float(jnp.min(f(u))) > -1e-9

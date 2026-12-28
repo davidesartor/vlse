@@ -76,7 +76,6 @@ def add_plot_arguments(p: argparse.ArgumentParser) -> None:
 
 def prepare(args) -> Run:
     """The batch to evaluate at each point of the axis, and the call that evaluates it."""
-    import equinox as eqx
     import jax
     import jax.numpy as jnp
     import jax.random as jr
@@ -91,7 +90,7 @@ def prepare(args) -> Run:
 
     def instance(dim: int):
         fn = cls(d=dim) if variable_dim else cls()
-        return eqx.filter_jit(fn), fn.d, jnp.asarray(fn.domain)
+        return jax.jit(fn), fn.d, jnp.asarray(fn.domain)
 
     def batch_of(n: int, dim: int, domain, seed: int):
         # built on the device: at the top of the sweep the batch exceeds host memory too

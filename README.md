@@ -5,8 +5,9 @@ The 48 test functions of the [Virtual Library of Simulation Experiments](https:/
 
 - Each function is a line-by-line port of the R source published on the SFU site. The test suite
   re-runs those R sources and checks agreement at `rel=1e-12`.
-- Functions are callable objects and valid pytrees: they `jit`, `vmap`, `grad`, and run unchanged
-  on CPU or GPU. Evaluation happens in the dtype of the input.
+- Functions are frozen dataclasses, called like any function: they `jit`, `vmap`, `grad`, and run
+  unchanged on CPU or GPU. Evaluation happens in the dtype of the input.
+- `vlse.normalized(f)` rescales to the unit cube with minimum 0.
 - `vlse.optim.minimise` is L-BFGS-B compiled to a single XLA program, tested against scipy's
   Fortran implementation.
 
@@ -33,10 +34,11 @@ f.ymin                                              # 0.0, the minimum over `dom
 
 ## API
 
-Every function has the same shape:
+Every function satisfies the `vlse.functions.TestFunction` protocol. There is no base class: your own
+callable with these members works with `vlse.normalized` below too.
 
 ```python
-class SomeFunction:
+class TestFunction(Protocol):
     d: int              # input dimension; a constructor argument for the any-d functions
     domain: (lo, hi)    # per-axis bounds, each of length d
     ymin: float         # global minimum over `domain`
@@ -50,9 +52,15 @@ Published parameters and variants are constructor arguments, never separate clas
 `Bohachevsky(variant=1|2|3)`, `rescaled=True` for the Picheny et al. (2012) forms,
 `Branin(modified=True)` for the Forrester et al. (2008) modified Branin.
 
-`normalized=True` takes the unit cube in and shifts the minimum to 0:
-`g(u) == f(lo + (hi - lo) * u) - f.ymin`. Instantiated bare, a function is exactly as
-published. For f64, enable `jax_enable_x64` before importing `vlse`.
+Parameters are static under `jit`: each new set of values compiles once, and gradients are with respect
+to `x` only. Pass tables (`A`, `b`, `c`, `C`) as nested tuples, since parameters must be hashable.
+The input's last axis must be `d`; only `normalized` checks it.
+`dataclasses.replace(f, a=...)` makes a modified copy.
+
+`g = vlse.normalized(f)` takes the unit cube in and shifts the minimum to 0:
+`g(u) == f(lo + (hi - lo) * u) - f.ymin`, with `g.domain` the unit cube and `g.ymin` 0. The
+wrapped function stays available as `g.function`. Instantiated bare, a function is exactly as
+published. For f64, enable `jax_enable_x64`.
 
 ## Functions
 
@@ -117,7 +125,7 @@ below that do are given as formulas.
 | --- | --- | --- | --- | --- |
 | `DeJong5` | 2 | [-65.536, 65.536] | 0.998 | |
 | `Easom` | 2 | [-100, 100] | -1 | |
-| `Michalewicz` | any | [0, π] | grid-computed | `m` |
+| `Michalewicz` | any | [0, π] | computed | `m` |
 
 ### Other
 
@@ -146,8 +154,8 @@ below that do are given as formulas.
   independent reference instead.
 - `spherefmod.R` is published for d=6 only; `Sphere(rescaled=True)` generalizes it, reproducing
   the published constants at d=6.
-- `Michalewicz.ymin` has no closed form; it is computed per-axis on a grid (the terms are
-  separable) and cached.
+- `Michalewicz.ymin` has no closed form; it is computed per axis by ternary search (the terms
+  are separable) and cached.
 - `Forrester.ymin` is the numerically computed `-6.020740055767083` rather than the page's
   rounded `-6.02074`, which would put the normalized form below 0.
 
