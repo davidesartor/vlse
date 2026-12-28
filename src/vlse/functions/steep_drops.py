@@ -17,7 +17,7 @@ class DeJong5:
 
     d = 2
 
-    ymin = 0.998
+    ymin = 0.99800383779445
 
     @property
     def domain(self):

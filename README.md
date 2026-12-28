@@ -79,7 +79,7 @@ below that do are given as formulas.
 | `GramacyLee` | 1 | [0.5, 2.5] | -0.869011 | |
 | `Griewank` | any | [-600, 600] | 0 | |
 | `HolderTable` | 2 | [-10, 10] | -19.2085 | |
-| `Langermann` | 2 | [0, 10] | -4.1558 | `c`, `A` |
+| `Langermann` | 2 | [0, 10] | -4.15581 | `c`, `A` |
 | `Levy` | any | [-10, 10] | 0 | |
 | `Levy13` | 2 | [-10, 10] | 0 | |
 | `Rastrigin` | any | [-5.12, 5.12] | 0 | |
@@ -106,7 +106,7 @@ below that do are given as formulas.
 | --- | --- | --- | --- | --- |
 | `Booth` | 2 | [-10, 10] | 0 | |
 | `Matyas` | 2 | [-10, 10] | 0 | |
-| `McCormick` | 2 | [-1.5, 4] × [-3, 4] | -1.9133 | |
+| `McCormick` | 2 | [-1.5, 4] × [-3, 4] | -1.91322 | |
 | `PowerSum` | any | [0, d] | 0 | |
 | `Zakharov` | any | [-5, 10] | 0 | |
 
@@ -123,7 +123,7 @@ below that do are given as formulas.
 
 | function | `d` | domain | minimum | parameters |
 | --- | --- | --- | --- | --- |
-| `DeJong5` | 2 | [-65.536, 65.536] | 0.998 | |
+| `DeJong5` | 2 | [-65.536, 65.536] | 0.998004 | |
 | `Easom` | 2 | [-100, 100] | -1 | |
 | `Michalewicz` | any | [0, π] | computed | `m` |
 
@@ -138,7 +138,7 @@ below that do are given as formulas.
 | `ForresterLowFidelity` | 1 | [0, 1] | 0.665095 | `A`, `B`, `C` |
 | `GoldsteinPrice` | 2 | [-2, 2] | 3 | `rescaled` |
 | `Hartmann3` | 3 | [0, 1] | -3.86278 | |
-| `Hartmann4` | 4 | [0, 1] | -3.1345 | |
+| `Hartmann4` | 4 | [0, 1] | -3.13449 | |
 | `Hartmann6` | 6 | [0, 1] | -3.32237 | `rescaled` |
 | `Perm` | any | [-d, d] | 0 | `beta` |
 | `Powell` | any | [-4, 5] | 0 | |
@@ -156,8 +156,9 @@ below that do are given as formulas.
   the published constants at d=6.
 - `Michalewicz.ymin` has no closed form; it is computed per axis by ternary search (the terms
   are separable) and cached.
-- `Forrester.ymin` is the numerically computed `-6.020740055767083` rather than the page's
-  rounded `-6.02074`, which would put the normalized form below 0.
+- Nonzero minima are recomputed in f64 rather than copied from the pages, whose rounded values can
+  put the normalized form below 0. For `Branin`, `Langermann`, `Shekel` and `ForresterLowFidelity`,
+  `ymin` is only valid for the default coefficients.
 
 ## Optimizer
 

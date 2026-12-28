@@ -46,7 +46,7 @@ class Camel6:
 
     d = 2
 
-    ymin = -1.0316285
+    ymin = -1.0316284534898774
 
     @property
     def domain(self):

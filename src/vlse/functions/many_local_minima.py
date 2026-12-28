@@ -74,7 +74,7 @@ class CrossInTray:
 
     d = 2
 
-    ymin = -2.06261
+    ymin = -2.0626118708227397
 
     @property
     def domain(self):
@@ -128,7 +128,7 @@ class EggHolder:
 
     d = 2
 
-    ymin = -959.6407
+    ymin = -959.640662720851
 
     @property
     def domain(self):
@@ -155,7 +155,7 @@ class GramacyLee:
 
     d = 1
 
-    ymin = -0.869011135
+    ymin = -0.8690111349894999
 
     @property
     def domain(self):
@@ -209,7 +209,7 @@ class HolderTable:
 
     d = 2
 
-    ymin = -19.2085
+    ymin = -19.208502567886754
 
     @property
     def domain(self):
@@ -243,7 +243,8 @@ class Langermann:
         (7.0, 9.0),
     )
 
-    ymin = -4.1558
+    # only valid for the default parameters
+    ymin = -4.155809291847786
 
     @property
     def domain(self):
@@ -392,7 +393,7 @@ class Schaffer4:
 
     d = 2
 
-    ymin = 0.29257873
+    ymin = 0.2925786320359804
 
     @property
     def domain(self):
@@ -444,7 +445,7 @@ class Shubert:
 
     d = 2
 
-    ymin = -186.7309
+    ymin = -186.73090883102392
 
     @property
     def domain(self):

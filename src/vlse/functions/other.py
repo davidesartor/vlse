@@ -73,9 +73,10 @@ class Branin:
 
     @property
     def ymin(self) -> float:
+        # only valid for the default parameters
         if self.rescaled:
-            return -1.047393
-        return -16.644022 if self.modified else 0.397887
+            return -1.0473938910927867
+        return -16.644021570843194 if self.modified else 0.39788735772973816
 
     @partial(jax.jit, static_argnums=0)
     def __call__(self, x: Float[Array, "... 2"]) -> Float[Array, "..."]:
@@ -172,8 +173,8 @@ class ForresterLowFidelity:
     B: float = 10.0
     C: float = -5.0
 
-    # only valid for the default (A, B, C)
-    ymin = 0.6650951
+    # only valid for the default parameters
+    ymin = 0.6650951230463615
 
     @property
     def domain(self):
@@ -244,7 +245,7 @@ class Hartmann3:
 
     d = 3
 
-    ymin = -3.86278
+    ymin = -3.862779787332663
 
     alpha = HARTMANN_ALPHA
     A = (
@@ -283,7 +284,7 @@ class Hartmann4:
 
     d = 4
 
-    ymin = -3.1345
+    ymin = -3.1344941412224
 
     alpha = HARTMANN_ALPHA
     A = (
@@ -352,7 +353,7 @@ class Hartmann6:
 
     @property
     def ymin(self) -> float:
-        return -3.0424577 if self.rescaled else -3.3223680
+        return -3.042457737843049 if self.rescaled else -3.322368011415515
 
     @partial(jax.jit, static_argnums=0)
     def __call__(self, x: Float[Array, "... 6"]) -> Float[Array, "..."]:
@@ -462,18 +463,18 @@ class Shekel:
 
     @property
     def ymin(self) -> float:
-        # tabulated per m, from https://www.sfu.ca/~ssurjano/shekel.html
+        # tabulated per m, only valid for the default b and C
         ymins = [
-            -10.0000,
-            -10.0277,
-            -10.0433,
-            -10.1043,
-            -10.1532,
-            -10.1704,
-            -10.4029,
-            -10.4226,
-            -10.4832,
-            -10.5364,
+            -10.0,
+            -10.027624519034172,
+            -10.043200702953332,
+            -10.104177740162685,
+            -10.153199679058227,
+            -10.170265264358807,
+            -10.402915336777744,
+            -10.422644683478481,
+            -10.48328212514322,
+            -10.536443153483528,
         ]
         return ymins[self.m - 1]
 
@@ -503,7 +504,7 @@ class StyblinskiTang:
 
     @property
     def ymin(self) -> float:
-        return -39.1661657 * self.d
+        return -39.166165703771426 * self.d
 
     @partial(jax.jit, static_argnums=0)
     def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:

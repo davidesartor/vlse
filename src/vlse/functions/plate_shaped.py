@@ -70,7 +70,7 @@ class McCormick:
 
     d = 2
 
-    ymin = -1.9133
+    ymin = -1.9132229549810367
 
     @property
     def domain(self):
