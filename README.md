@@ -24,7 +24,7 @@ import jax
 import jax.random as jr
 
 f = vlse.Ackley(d=20)
-lo, hi = f.domain                                   # per-axis bounds, (-32.768, 32.768)
+lo, hi = f.domain                                   # (-32.768, 32.768), the same on every axis
 x = jr.uniform(jr.key(0), (100, 20), minval=lo, maxval=hi)
 
 f(x)                                                # (100,), batched over leading axes
@@ -51,9 +51,10 @@ Gradients are first order only (differentiating them again raises), and `torch.f
 not supported: use the JAX side for those. CUDA tensors need a CUDA build of JAX, which by default reserves 75% of the GPU's memory; set
 `XLA_PYTHON_CLIENT_PREALLOCATE=false` to share the card with torch.
 
-f64 tensors do not need `jax_enable_x64`. `domain` is a pair of JAX arrays, so convert it before
-mixing it with tensors: `lo, hi = (torch.tensor(bound.tolist()) for bound in f.domain)`. `vlse.optim` takes JAX objectives
-only.
+f64 tensors do not need `jax_enable_x64`. `domain` is a pair of floats, except for `Branin`,
+`Bukin6`, `Camel6` and `McCormick`, where it is a pair of JAX arrays: convert those before mixing them
+with tensors, `lo, hi = (torch.tensor(bound.tolist()) for bound in f.domain)`. `vlse.optim` takes JAX
+objectives only.
 
 ## API
 
@@ -63,7 +64,7 @@ callable with these members works with the decorators below too.
 ```python
 class TestFunction(Protocol):
     d: int              # input dimension; a constructor argument for the any-d functions
-    domain: (lo, hi)    # per-axis bounds, each of length d
+    domain: (lo, hi)    # floats, or arrays of length d if the bounds differ by axis
     ymin: float         # global minimum over `domain`
 
     def __call__(self, x):   # (..., d) -> (...)

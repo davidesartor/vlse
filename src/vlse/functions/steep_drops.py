@@ -19,12 +19,7 @@ class DeJong5:
     d = 2
 
     ymin = 0.99800383779445
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -65.536)
-        hi = jnp.full(self.d, 65.536)
-        return lo, hi
+    domain = (-65.536, 65.536)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -50,12 +45,7 @@ class Easom:
     d = 2
 
     ymin = -1.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -100.0)
-        hi = jnp.full(self.d, 100.0)
-        return lo, hi
+    domain = (-100.0, 100.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -79,11 +69,7 @@ class Michalewicz:
     d: int
     m: int = 10
 
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, 0.0)
-        hi = jnp.full(self.d, jnp.pi)
-        return lo, hi
+    domain = (0.0, jnp.pi)
 
     @cached_property
     def ymin(self) -> float:

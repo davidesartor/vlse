@@ -19,12 +19,7 @@ class Beale:
     d = 2
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -4.5)
-        hi = jnp.full(self.d, 4.5)
-        return lo, hi
+    domain = (-4.5, 4.5)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -66,8 +61,8 @@ class Branin:
     @property
     def domain(self):
         if self.rescaled:
-            lo = jnp.full(self.d, 0.0)
-            hi = jnp.full(self.d, 1.0)
+            lo = 0.0
+            hi = 1.0
         else:
             lo = jnp.array([-5.0, 0.0])
             hi = jnp.array([10.0, 15.0])
@@ -115,12 +110,7 @@ class Colville:
     d = 4
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -10.0)
-        hi = jnp.full(self.d, 10.0)
-        return lo, hi
+    domain = (-10.0, 10.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -148,12 +138,7 @@ class Forrester:
     d = 1
 
     ymin = -6.020740055767083
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, 0.0)
-        hi = jnp.full(self.d, 1.0)
-        return lo, hi
+    domain = (0.0, 1.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -180,12 +165,7 @@ class ForresterLowFidelity:
 
     # only valid for the default parameters
     ymin = 0.6650951230463615
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, 0.0)
-        hi = jnp.full(self.d, 1.0)
-        return lo, hi
+    domain = (0.0, 1.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -212,8 +192,8 @@ class GoldsteinPrice:
 
     @property
     def domain(self):
-        lo = jnp.full(self.d, 0.0 if self.rescaled else -2.0)
-        hi = jnp.full(self.d, 1.0 if self.rescaled else 2.0)
+        lo = 0.0 if self.rescaled else -2.0
+        hi = 1.0 if self.rescaled else 2.0
         return lo, hi
 
     @property
@@ -266,11 +246,7 @@ class Hartmann3:
         (0.2673, 0.7470, 0.5547, 0.8828),
     )
 
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, 0.0)
-        hi = jnp.full(self.d, 1.0)
-        return lo, hi
+    domain = (0.0, 1.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -308,11 +284,7 @@ class Hartmann4:
         (0.4047, 0.8828, 0.8732, 0.5743),
     )
 
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, 0.0)
-        hi = jnp.full(self.d, 1.0)
-        return lo, hi
+    domain = (0.0, 1.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -354,11 +326,7 @@ class Hartmann6:
         (0.5886, 0.9991, 0.6650, 0.0381),
     )
 
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, 0.0)
-        hi = jnp.full(self.d, 1.0)
-        return lo, hi
+    domain = (0.0, 1.0)
 
     @property
     def ymin(self) -> float:
@@ -391,8 +359,8 @@ class Perm:
 
     @property
     def domain(self):
-        lo = jnp.full(self.d, -float(self.d))
-        hi = jnp.full(self.d, float(self.d))
+        lo = -float(self.d)
+        hi = float(self.d)
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
@@ -416,12 +384,7 @@ class Powell:
     d: int
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -4.0)
-        hi = jnp.full(self.d, 5.0)
-        return lo, hi
+    domain = (-4.0, 5.0)
 
     def __post_init__(self):
         if self.d % 4 != 0:
@@ -459,11 +422,7 @@ class Shekel:
         (4.0, 1.0, 8.0, 6.0, 7.0, 9.0, 3.0, 1.0, 2.0, 3.6),
     )
 
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, 0.0)
-        hi = jnp.full(self.d, 10.0)
-        return lo, hi
+    domain = (0.0, 10.0)
 
     def __post_init__(self):
         if not 1 <= self.m <= 10:
@@ -509,11 +468,7 @@ class StyblinskiTang:
 
     d: int
 
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -5.0)
-        hi = jnp.full(self.d, 5.0)
-        return lo, hi
+    domain = (-5.0, 5.0)
 
     @property
     def ymin(self) -> float:

@@ -18,12 +18,7 @@ class Booth:
     d = 2
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -10.0)
-        hi = jnp.full(self.d, 10.0)
-        return lo, hi
+    domain = (-10.0, 10.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -46,12 +41,7 @@ class Matyas:
     d = 2
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -10.0)
-        hi = jnp.full(self.d, 10.0)
-        return lo, hi
+    domain = (-10.0, 10.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -107,8 +97,8 @@ class PowerSum:
 
     @property
     def domain(self):
-        lo = jnp.full(self.d, 0.0)
-        hi = jnp.full(self.d, float(self.d))
+        lo = 0.0
+        hi = float(self.d)
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
@@ -133,12 +123,7 @@ class Zakharov:
     d: int
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -5.0)
-        hi = jnp.full(self.d, 10.0)
-        return lo, hi
+    domain = (-5.0, 10.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)

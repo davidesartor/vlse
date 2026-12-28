@@ -21,12 +21,7 @@ class Ackley:
     c: float = 2 * jnp.pi
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -32.768)
-        hi = jnp.full(self.d, 32.768)
-        return lo, hi
+    domain = (-32.768, 32.768)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -78,12 +73,7 @@ class CrossInTray:
     d = 2
 
     ymin = -2.0626118708227397
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -10.0)
-        hi = jnp.full(self.d, 10.0)
-        return lo, hi
+    domain = (-10.0, 10.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -106,12 +96,7 @@ class DropWave:
     d = 2
 
     ymin = -1.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -5.12)
-        hi = jnp.full(self.d, 5.12)
-        return lo, hi
+    domain = (-5.12, 5.12)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -134,12 +119,7 @@ class EggHolder:
     d = 2
 
     ymin = -959.640662720851
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -512.0)
-        hi = jnp.full(self.d, 512.0)
-        return lo, hi
+    domain = (-512.0, 512.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -162,12 +142,7 @@ class GramacyLee:
     d = 1
 
     ymin = -0.8690111349894999
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, 0.5)
-        hi = jnp.full(self.d, 2.5)
-        return lo, hi
+    domain = (0.5, 2.5)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -190,12 +165,7 @@ class Griewank:
     d: int
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -600.0)
-        hi = jnp.full(self.d, 600.0)
-        return lo, hi
+    domain = (-600.0, 600.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -218,12 +188,7 @@ class HolderTable:
     d = 2
 
     ymin = -19.208502567886754
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -10.0)
-        hi = jnp.full(self.d, 10.0)
-        return lo, hi
+    domain = (-10.0, 10.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -254,12 +219,7 @@ class Langermann:
 
     # only valid for the default parameters
     ymin = -4.155809291847786
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, 0.0)
-        hi = jnp.full(self.d, 10.0)
-        return lo, hi
+    domain = (0.0, 10.0)
 
     def __post_init__(self):
         if jnp.asarray(self.A).ndim != 2:
@@ -295,12 +255,7 @@ class Levy:
     d: int
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -10.0)
-        hi = jnp.full(self.d, 10.0)
-        return lo, hi
+    domain = (-10.0, 10.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -325,12 +280,7 @@ class Levy13:
     d = 2
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -10.0)
-        hi = jnp.full(self.d, 10.0)
-        return lo, hi
+    domain = (-10.0, 10.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -354,12 +304,7 @@ class Rastrigin:
     d: int
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -5.12)
-        hi = jnp.full(self.d, 5.12)
-        return lo, hi
+    domain = (-5.12, 5.12)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -380,12 +325,7 @@ class Schaffer2:
     d = 2
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -100.0)
-        hi = jnp.full(self.d, 100.0)
-        return lo, hi
+    domain = (-100.0, 100.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -408,12 +348,7 @@ class Schaffer4:
     d = 2
 
     ymin = 0.2925786320359804
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -100.0)
-        hi = jnp.full(self.d, 100.0)
-        return lo, hi
+    domain = (-100.0, 100.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -436,12 +371,7 @@ class Schwefel:
     d: int
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -500.0)
-        hi = jnp.full(self.d, 500.0)
-        return lo, hi
+    domain = (-500.0, 500.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -462,12 +392,7 @@ class Shubert:
     d = 2
 
     ymin = -186.73090883102392
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -5.12)
-        hi = jnp.full(self.d, 5.12)
-        return lo, hi
+    domain = (-5.12, 5.12)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)

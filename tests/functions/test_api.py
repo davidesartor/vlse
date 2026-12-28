@@ -124,9 +124,7 @@ def test_equal_instances_are_equal_and_hash_the_same(cls):
 
 def test_normalized_describes_the_unit_cube(cls):
     g = vlse.normalized(instantiate(cls))
-    lo, hi = g.domain
-    assert lo.tolist() == [0.0] * g.d and hi.tolist() == [1.0] * g.d
-    assert g.ymin == 0.0
+    assert g.domain == (0.0, 1.0) and g.ymin == 0.0
 
 
 class PlainSphere:

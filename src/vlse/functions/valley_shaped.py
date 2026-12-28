@@ -18,12 +18,7 @@ class Camel3:
     d = 2
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -5.0)
-        hi = jnp.full(self.d, 5.0)
-        return lo, hi
+    domain = (-5.0, 5.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -78,12 +73,7 @@ class DixonPrice:
     d: int
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -10.0)
-        hi = jnp.full(self.d, 10.0)
-        return lo, hi
+    domain = (-10.0, 10.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -113,8 +103,8 @@ class Rosenbrock:
 
     @property
     def domain(self):
-        lo = jnp.full(self.d, 0.0 if self.rescaled else -5.0)
-        hi = jnp.full(self.d, 1.0 if self.rescaled else 10.0)
+        lo = 0.0 if self.rescaled else -5.0
+        hi = 1.0 if self.rescaled else 10.0
         return lo, hi
 
     @property

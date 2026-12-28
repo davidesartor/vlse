@@ -20,12 +20,7 @@ class Bohachevsky:
     variant: Literal[1, 2, 3]
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -100.0)
-        hi = jnp.full(self.d, 100.0)
-        return lo, hi
+    domain = (-100.0, 100.0)
 
     def __post_init__(self):
         if self.variant not in (1, 2, 3):
@@ -67,8 +62,8 @@ class Perm0:
 
     @property
     def domain(self):
-        lo = jnp.full(self.d, -float(self.d))
-        hi = jnp.full(self.d, float(self.d))
+        lo = -float(self.d)
+        hi = float(self.d)
         return lo, hi
 
     @partial(jax.jit, static_argnums=0)
@@ -93,12 +88,7 @@ class RotatedHyperEllipsoid:
     d: int
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -65.536)
-        hi = jnp.full(self.d, 65.536)
-        return lo, hi
+    domain = (-65.536, 65.536)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -123,8 +113,8 @@ class Sphere:
 
     @property
     def domain(self):
-        lo = jnp.full(self.d, 0.0 if self.rescaled else -5.12)
-        hi = jnp.full(self.d, 1.0 if self.rescaled else 5.12)
+        lo = 0.0 if self.rescaled else -5.12
+        hi = 1.0 if self.rescaled else 5.12
         return lo, hi
 
     @property
@@ -166,12 +156,7 @@ class SumPowers:
     d: int
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -1.0)
-        hi = jnp.full(self.d, 1.0)
-        return lo, hi
+    domain = (-1.0, 1.0)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -193,12 +178,7 @@ class SumSquares:
     d: int
 
     ymin = 0.0
-
-    @property
-    def domain(self):
-        lo = jnp.full(self.d, -5.12)
-        hi = jnp.full(self.d, 5.12)
-        return lo, hi
+    domain = (-5.12, 5.12)
 
     @partial(jax.jit, static_argnums=0)
     @jaxtyped(typechecker=beartype)
@@ -220,8 +200,8 @@ class Trid:
 
     @property
     def domain(self):
-        lo = jnp.full(self.d, -float(self.d**2))
-        hi = jnp.full(self.d, float(self.d**2))
+        lo = -float(self.d**2)
+        hi = float(self.d**2)
         return lo, hi
 
     @property

@@ -80,7 +80,9 @@ def objective_of(name: str, normalized: bool) -> tuple[Callable, tuple, int]:
     f = BATTERY[name]()
     if normalized:
         f = vlse.normalized(f)
-    lower, upper = (jnp.asarray(bound, dtype=jnp.float64) for bound in f.domain)
+    lower, upper = (
+        jnp.full(f.d, jnp.asarray(bound), dtype=jnp.float64) for bound in f.domain
+    )
     return f, (lower, upper), f.d
 
 

@@ -22,16 +22,11 @@ class Normalized:
     function: TestFunction
 
     ymin = 0.0
+    domain = (0.0, 1.0)
 
     @property
     def d(self) -> int:
         return self.function.d
-
-    @property
-    def domain(self):
-        lo = jnp.zeros(self.d)
-        hi = jnp.ones(self.d)
-        return lo, hi
 
     def __call__(self, x: Float[Array, "... d"]) -> Float[Array, "..."]:
         # a last axis of 1 would otherwise broadcast against the bounds
