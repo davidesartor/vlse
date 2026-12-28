@@ -58,7 +58,7 @@ _FUNCTIONS = (
     "Zakharov",
 )
 
-_WRAPPERS = ("normalized",)
+_WRAPPERS = ("normalized", "torch_compatible")
 
 __all__ = ["functions", "optim", *_FUNCTIONS, *_WRAPPERS]
 

@@ -7,7 +7,8 @@ The 48 test functions of the [Virtual Library of Simulation Experiments](https:/
   re-runs those R sources and checks agreement at `rel=1e-12`.
 - Functions are frozen dataclasses, called like any function: they `jit`, `vmap`, `grad`, and run
   unchanged on CPU or GPU. Evaluation happens in the dtype of the input.
-- `vlse.normalized(f)` rescales to the unit cube with minimum 0.
+- `vlse.normalized(f)` rescales to the unit cube with minimum 0, and `vlse.torch_compatible(f)` takes
+  and returns PyTorch tensors that support `backward()`.
 - `vlse.optim.minimise` is L-BFGS-B compiled to a single XLA program, tested against scipy's
   Fortran implementation.
 
@@ -32,10 +33,32 @@ jax.grad(lambda x: f(x).sum())(x)                   # (100, 20)
 f.ymin                                              # 0.0, the minimum over `domain`
 ```
 
+### PyTorch
+
+`vlse.torch_compatible(f)` takes torch tensors instead of JAX arrays: they are handed to JAX without
+copying, and the result comes back as a tensor with the same dtype and device. Torch is not a
+dependency; it is only imported at the first call.
+
+```python
+import torch
+
+f = vlse.torch_compatible(vlse.normalized(vlse.Ackley(d=20)))   # torch_compatible goes last
+x = torch.rand(100, 20, dtype=torch.float64, requires_grad=True)
+f(x).sum().backward()                               # x.grad: (100, 20)
+```
+
+Gradients are first order only (differentiating them again raises), and `torch.func` transforms are
+not supported: use the JAX side for those. CUDA tensors need a CUDA build of JAX, which by default reserves 75% of the GPU's memory; set
+`XLA_PYTHON_CLIENT_PREALLOCATE=false` to share the card with torch.
+
+f64 tensors do not need `jax_enable_x64`. `domain` is a pair of JAX arrays, so convert it before
+mixing it with tensors: `lo, hi = (torch.tensor(bound.tolist()) for bound in f.domain)`. `vlse.optim` takes JAX objectives
+only.
+
 ## API
 
 Every function satisfies the `vlse.functions.TestFunction` protocol. There is no base class: your own
-callable with these members works with `vlse.normalized` below too.
+callable with these members works with the decorators below too.
 
 ```python
 class TestFunction(Protocol):
@@ -60,7 +83,7 @@ The input's last axis must be `d`; only `normalized` checks it.
 `g = vlse.normalized(f)` takes the unit cube in and shifts the minimum to 0:
 `g(u) == f(lo + (hi - lo) * u) - f.ymin`, with `g.domain` the unit cube and `g.ymin` 0. The
 wrapped function stays available as `g.function`. Instantiated bare, a function is exactly as
-published. For f64, enable `jax_enable_x64`.
+published. For f64 in JAX, enable `jax_enable_x64`.
 
 ## Functions
 
@@ -231,6 +254,7 @@ What is measured, how, and where each curve stops: [bench/README.md](bench/READM
 ```bash
 uv sync
 uv run --no-sync pytest tests/functions -q       # ~15s, parity + API
+uv sync --group torch                            # adds CPU torch, for tests/functions/test_torch.py
 uv sync --group bench                            # adds scipy, the reference for the solver, and plotly
 uv run --no-sync pytest tests/optim -q           # ~2min, the solver against scipy
 uv run --no-sync python tools/fetch_sfu.py       # refresh tools/sfu/*.R from the SFU site

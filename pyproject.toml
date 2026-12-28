@@ -39,6 +39,14 @@ build-backend = "uv_build"
 [tool.uv.build-backend]
 module-name = "vlse"
 
+[tool.uv.sources]
+torch = { index = "pytorch-cpu" }
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
 [dependency-groups]
 bench = [
     "kaleido>=1",
@@ -48,6 +56,9 @@ bench = [
 dev = [
     "pytest>=9.1.1",
     "pytest-xdist>=3.8.0",
+]
+torch = [
+    "torch>=2.14.1",
 ]
 
 [tool.pytest.ini_options]
