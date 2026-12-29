@@ -7,9 +7,13 @@ cd "$SLURM_SUBMIT_DIR"
 
 export UV_PROJECT_ENVIRONMENT="${SLURM_TMPDIR:-/tmp}/vlse-venv-$SLURM_JOB_ID"
 trap 'rm -rf "$UV_PROJECT_ENVIRONMENT"' EXIT
-# the job holds the whole node, so `taskset` rather than the allocation is what fixes the width;
-# the low cpu ids are one socket's cores, so every width here stays on one socket's memory
+# pinned to the first allocated cpus: on a shared node these are the job's own cores, on an
+# exclusive one the low ids, which are one socket's cores and so one socket's memory
 cores="${SLURM_CPUS_PER_TASK:-1}"
+cpus="$(taskset -cp $$ | sed 's/.*: //' | tr ',' '\n' \
+  | while IFS=- read -r first last; do seq "$first" "${last:-$first}"; done \
+  | sed -n "1,${cores}p" | paste -sd,)"
+echo "node: $(hostname), cpus: $cpus"
 
 configs=("$@")
 config="${configs[$((SLURM_ARRAY_TASK_ID - 1))]}"
@@ -22,9 +26,9 @@ common="--dtype $dtype --sweep $sweep --exponent $exponent --repeats ${REPEATS:-
 if [ "$cores" = 1 ]; then
   label="cpu-1core"
   [ "$solver" = scipy ] && label="scipy"
-  taskset -c 0 uv run --group bench python -m bench optim run \
+  taskset -c "$cpus" uv run --group bench python -m bench optim run \
     --solver "$solver" --label "$label" --threads 1 $common
 else
-  taskset -c "0-$((cores - 1))" uv run --group bench python -m bench optim run \
+  taskset -c "$cpus" uv run --group bench python -m bench optim run \
     --solver jax --label "cpu-${cores}core" --threads 1 --shards "$cores" $common
 fi

@@ -22,7 +22,8 @@ SWEEPS = ("batch", "dim")
 PAGES = {"batch": "scaling-batch", "dim": "scaling-dim"}
 # one CPU job per width, all on one node; 16 keeps every width on one socket
 CORES = "1,2,4,8,16"
-EXPONENTS = range(0, 25)
+# steps of 8: near a decade apart, still powers of two so a batch splits across shards
+EXPONENTS = range(0, 25, 3)
 REPEATS = 12
 WALLTIME = "00:05:00"
 # the projected gradient a solve runs to, as far down as the working dtype reaches:
@@ -61,7 +62,10 @@ def cpu_configs(cores: int) -> tuple[str, ...]:
     """A batch smaller than the shard count cannot split, so its exponents start at the width."""
     solvers = ("jax", "scipy") if cores == 1 else ("jax",)
     min_exponent = (cores - 1).bit_length()
-    exponents = {"batch": range(min_exponent, 31), "dim": EXPONENTS}
+    exponents = {
+        "batch": [e for e in range(0, 31, 3) if e >= min_exponent],
+        "dim": EXPONENTS,
+    }
     return tuple(
         f"{solver}:{dtype}:{sweep}:{e}"
         for solver in solvers

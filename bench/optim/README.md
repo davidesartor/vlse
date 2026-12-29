@@ -24,10 +24,11 @@ One CPU job per width, `--cores` defaulting to `1,2,4,8,16`: each jax job shards
 its cores, and scipy — serial whatever the width — runs only in the single-core job. Every width
 lands on the same node (`--cpu-node`, defaulting to an idle node carrying `--cpu-feature`) and
 takes it exclusively, so the widths differ by width and nothing else; the script `taskset`s to
-cpus `0..cores-1`, since the allocation no longer bounds them. Each array task is one point — one
+the first `cores` cpus it was allocated, since an exclusive allocation no longer bounds them. The
+published 1- and 4-core results ran on shared nodes instead, with only those cores allocated. Each array task is one point — one
 solver, dtype, sweep and power-of-two size, passed as a
 `solver:dtype:sweep:exponent` script argument the task id picks from — and runs `--repeats` sequential
-repeats of it. The axis runs 2**0 through 2**24 regardless of device (a batch smaller than the
+repeats of it. The axis runs 2**0 through 2**24 in steps of 8 regardless of device (a batch smaller than the
 shard count is skipped rather than submitted, since it cannot split); most exponents OOM or TIMEOUT
 long before the top, which costs that one array task and nothing else. `REPEATS`, `REPS`, `DIM`,
 `BATCH` and `MAX_SECONDS` override the job scripts' defaults.

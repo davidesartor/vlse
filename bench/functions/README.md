@@ -33,7 +33,7 @@ project deps, and only that group's `uv run` needs them.
 in `--cores`. Each array task is one point — one dtype, sweep and power-of-two size, passed as a
 `dtype:sweep:exponent` script argument the task id picks from — and runs `--repeats` sequential
 repeats of it, one row each; the default 12 is the smallest sample the plots' 95% interval can drop
-two runs at each end for. The axis runs 2**0 through 2**24 regardless of device: most exponents OOM
+two runs at each end for. The axis runs 2**0 through 2**24 in steps of 8 regardless of device: most exponents OOM
 or TIMEOUT long before the top, which costs that one array task and nothing else. `REPEATS`, `REPS`,
 `DIM`, `BATCH` and `MAX_SECONDS` override the job scripts' defaults:
 

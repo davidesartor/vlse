@@ -17,7 +17,8 @@ SWEEPS = ("batch", "dim")
 PAGES = {"batch": "scaling-batch", "dim": "scaling-dim"}
 # one CPU job per width, all on one node; 16 keeps every width on one socket
 CORES = "1,2,4,8,16"
-EXPONENTS = range(0, 25)
+# steps of 8: near a decade apart, still powers of two so a batch splits across shards
+EXPONENTS = range(0, 25, 3)
 REPEATS = 12
 WALLTIME = "00:05:00"
 # what one array task runs: one dtype at one sweep at one size
